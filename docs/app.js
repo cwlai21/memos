@@ -20,6 +20,7 @@ const state = {
   memos:     [],
   hasMore:   false,
   pending:   [],         // Files queued in the composer
+  composeDate: null,     // Date to backdate the next memo to (null = now)
   urlCache:  {},         // storage path -> { url, exp }
   loadToken: 0,          // guards against out-of-order list responses
 };
@@ -55,6 +56,35 @@ function toggleTask(text, n) {
       return `${pre}[${mark === ' ' ? 'x' : ' '}]`;
     });
   }).join('');
+}
+
+// <input type="datetime-local"> wants local "YYYY-MM-DDTHH:MM".
+function toLocalInput(d) {
+  return `${localDateStr(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function renderComposeDate() {
+  const d = state.composeDate;
+  $('compose-date-chip').innerHTML = d
+    ? `📅 ${d.toLocaleString('en', { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: '2-digit', minute: '2-digit' })}
+       <button type="button" id="compose-date-clear" aria-label="Use current time">×</button>` : '';
+  $('compose-date-chip').classList.toggle('hidden', !d);
+  $('compose-date').value = toLocalInput(d || new Date());
+  $('compose-date').max = toLocalInput(new Date());
+  $('compose-save').textContent = d ? `Save to ${d.toLocaleDateString('en', { month: 'short', day: 'numeric' })}` : 'Save';
+}
+
+// Picking a past day on the heatmap makes it the default date for new memos.
+function syncComposeDateWithFilter() {
+  if (state.date && state.date !== localDateStr(new Date())) {
+    const now = new Date();
+    const d = new Date(`${state.date}T00:00:00`);
+    d.setHours(now.getHours(), now.getMinutes());
+    state.composeDate = d;
+  } else {
+    state.composeDate = null;
+  }
+  renderComposeDate();
 }
 
 function readDraft() {
@@ -274,8 +304,11 @@ async function createMemo() {
   btn.disabled = true;
   try {
     const attachments = await uploadFiles(state.pending);
-    const { error } = await db.from('memos').insert({ content: text, tags: extractTags(text), attachments });
+    const row = { content: text, tags: extractTags(text), attachments };
+    if (state.composeDate) row.created_at = row.updated_at = state.composeDate.toISOString();
+    const { error } = await db.from('memos').insert(row);
     if (error) throw error;
+    if (!state.date) { state.composeDate = null; renderComposeDate(); }
     $('compose-text').value = '';
     writeDraft('');
     state.pending = [];
@@ -313,6 +346,7 @@ function startEdit(m) {
     <div class="edit-atts"></div>
     <div class="composer-bar">
       <label class="icon-btn" title="Attach">📎<input type="file" multiple hidden class="edit-file" /></label>
+      <label class="date-in" title="Date">📅 <input type="datetime-local" class="edit-date" value="${toLocalInput(new Date(m.created_at))}" max="${toLocalInput(new Date())}" /></label>
       <span class="hint">⌘/Ctrl + Enter · Esc</span>
       <button type="button" class="btn ghost" data-edit="cancel">Cancel</button>
       <button type="button" class="btn primary" data-edit="save">Save</button>
@@ -332,7 +366,10 @@ function startEdit(m) {
     try {
       const uploaded = await uploadFiles(added);
       const removed = m.attachments.filter(a => !attachments.includes(a));
-      const ok = await updateMemo(m.id, { content: text, tags: extractTags(text), attachments: [...attachments, ...uploaded] });
+      const patch = { content: text, tags: extractTags(text), attachments: [...attachments, ...uploaded] };
+      const dateVal = card.querySelector('.edit-date').value;
+      if (dateVal && dateVal !== toLocalInput(new Date(m.created_at))) patch.created_at = new Date(dateVal).toISOString();
+      const ok = await updateMemo(m.id, patch);
       if (ok && removed.length) await db.storage.from(BUCKET).remove(removed.map(a => a.path));
       if (ok) refresh();
     } catch (e) { toast(e.message || String(e), true); }
@@ -379,6 +416,7 @@ function setFilter(patch) {
   // Picking a tag or day from the sidebar while on Recap jumps back to the timeline.
   if (state.view === 'recap' && !patch.view && (patch.tag || patch.cat || patch.date)) patch.view = 'home';
   Object.assign(state, patch);
+  if ('date' in patch) syncComposeDateWithFilter();
   document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x.dataset.view === state.view));
   closeSidebar();
   window.scrollTo({ top: 0 });
@@ -405,6 +443,20 @@ function wireUi() {
     state.pending.push(...e.target.files);
     e.target.value = '';
     renderComposerAttachments();
+  });
+  $('compose-date').addEventListener('change', e => {
+    const v = e.target.value;
+    const d = v ? new Date(v) : null;
+    // Picking (roughly) the current time means "now", not a backdate.
+    state.composeDate = d && Date.now() - d > 60_000 ? d : null;
+    renderComposeDate();
+  });
+  $('compose-date-btn').addEventListener('click', () => {
+    const inp = $('compose-date');
+    try { inp.showPicker(); } catch { inp.focus(); inp.click(); }
+  });
+  $('compose-date-chip').addEventListener('click', e => {
+    if (e.target.id === 'compose-date-clear') { state.composeDate = null; renderComposeDate(); }
   });
   $('compose-attachments').addEventListener('click', e => {
     const b = e.target.closest('button[data-idx]');
@@ -493,6 +545,7 @@ function showApp(user) {
 // Boot once every script (including recap.js) has loaded.
 document.addEventListener('DOMContentLoaded', () => {
   wireUi();
+  renderComposeDate();
   wireRecap();
   wireCategories();
   db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));

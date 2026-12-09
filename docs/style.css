@@ -345,3 +345,13 @@ button { cursor: pointer; }
 }
 .sub-tags .sub-tag.active { background: color-mix(in srgb, var(--cat) 10%, transparent); }
 .sub-tags .sub-tag.active .sub-chip { background: var(--cat); color: var(--card); }
+
+/* ---- Backdating ---- */
+.date-pick { position: relative; display: inline-flex; }
+/* Invisible native picker over the 📅 button. On touch screens the tap goes straight to it
+   (opens the phone's date wheel); with a mouse the button calls showPicker() instead. */
+.date-pick input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; pointer-events: none; }
+@media (pointer: coarse) { .date-pick input { pointer-events: auto; } }
+.date-chip { background: var(--hover); color: var(--text); }
+.date-in { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
+.date-in input { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 3px 6px; font-size: 13px; max-width: 190px; }
