@@ -160,13 +160,16 @@ function renderTags(rows) {
   for (const r of rows) for (const t of r.tags) counts[t] = (counts[t] || 0) + 1;
   const tags = Object.keys(counts).sort((a, b) => a.localeCompare(b));
   state.allTags = tags;
-  $('tag-list').innerHTML = tags.length
-    ? tags.map(t => {
-        const cat = categoryForTag(t, state.cats);
-        return `<li><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}" ${cat ? `style="--cat: var(--cat-${cat.color})"` : ''}>
-        <span>${cat ? '<i class="dot"></i>' : ''}#${escapeHtml(t)}</span><span class="count">${counts[t]}</span></button></li>`;
-      }).join('')
-    : '<li class="muted small">Write #tag in a memo</li>';
+  state.tagCounts = counts;
+  // With categories, tags nest under them (categories.js); only unsorted ones are listed here.
+  const hasCats = state.cats.length > 0;
+  const loose = hasCats ? tags.filter(t => !categoryForTag(t, state.cats)) : tags;
+  $('tag-title').textContent = hasCats ? 'Unsorted tags' : 'Tags';
+  $('tag-title').classList.toggle('hidden', hasCats && !loose.length);
+  $('tag-list').innerHTML = loose.length
+    ? loose.map(t => `<li class="tag-li"><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
+        <span>#${escapeHtml(t)}</span><span class="count">${counts[t]}</span></button>${hasCats ? assignControls(t) : ''}</li>`).join('')
+    : hasCats ? '' : '<li class="muted small">Write #tag in a memo</li>';
 }
 
 function renderHeatmap(rows) {

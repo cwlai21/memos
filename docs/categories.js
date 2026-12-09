@@ -13,6 +13,42 @@ const ICON_GUESSES = [
 ];
 const guessIcon = tag => (ICON_GUESSES.find(([re]) => re.test(tag.toLowerCase())) || [null, '🏷️'])[1];
 
+// Likely category for an unsorted tag: one of the category's tags (or its name)
+// appears inside the tag, or vice versa, e.g. #FlexTennis -> Tennis.
+function suggestCategory(tag, cats = state.cats) {
+  const t = tag.toLowerCase();
+  const hit = k => { k = k.toLowerCase(); return k.length >= 2 && (t.includes(k) || (t.length >= 3 && k.includes(t))); };
+  return cats.find(c => c.tags.some(hit) || hit(c.name)) || null;
+}
+
+function assignControls(tag) {
+  const sug = suggestCategory(tag);
+  return `<span class="assign">
+    ${sug ? `<button class="assign-sug" data-assign-tag="${escapeHtml(tag)}" data-assign-cat="${sug.id}" title="Add to ${escapeHtml(sug.name)}"
+        style="--cat: var(--cat-${sug.color})">＋${escapeHtml(sug.icon || sug.name)}</button>` : ''}
+    <select class="assign-sel" data-assign-tag="${escapeHtml(tag)}" aria-label="Add #${escapeHtml(tag)} to a category">
+      <option value="">${sug ? '⋯' : '＋'}</option>
+      ${state.cats.map(c => `<option value="${c.id}">${escapeHtml(c.icon || '')} ${escapeHtml(c.name)}</option>`).join('')}
+    </select>
+  </span>`;
+}
+
+async function saveCatList(cats, msg) {
+  const { data, error } = await db.auth.updateUser({ data: { categories: cats } });
+  if (error) { toast(error.message, true); return false; }
+  state.cats = data.user.user_metadata.categories || [];
+  if (state.cat && !state.cats.some(c => c.id === state.cat)) state.cat = null;
+  refresh();
+  if (msg) toast(msg);
+  return true;
+}
+
+function assignTag(tag, catId) {
+  const cat = state.cats.find(c => c.id === catId);
+  if (!cat) return;
+  saveCatList(state.cats.map(c => (c.id === catId ? { ...c, tags: [...c.tags, tag] } : c)), `#${tag} → ${cat.icon || ''} ${cat.name}`);
+}
+
 let catStatRows = [];   // last stats rows, for per-category counts
 let catDraft = [];      // working copy while the dialog is open
 let lastTagInput = null;
@@ -36,9 +72,17 @@ function renderCategories(rows) {
     const cat = categoryFor(r.tags, state.cats);
     if (cat) counts[cat.id] = (counts[cat.id] || 0) + 1;
   }
+  const tagCounts = state.tagCounts || {};
   $('cat-list').innerHTML = state.cats.length
-    ? state.cats.map(c => `<li><button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat: var(--cat-${c.color})">
-        <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button></li>`).join('')
+    ? state.cats.map(c => {
+        const tags = state.allTags.filter(t => categoryForTag(t, state.cats) === c);
+        return `<li style="--cat: var(--cat-${c.color})">
+        <button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}">
+          <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button>
+        ${tags.length ? `<ul class="sub-tags">${tags.map(t => `<li><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
+          <span>#${escapeHtml(t)}</span><span class="count">${tagCounts[t] || 0}</span></button></li>`).join('')}</ul>` : ''}
+      </li>`;
+      }).join('')
     : `<li class="muted small">Group tags into colored categories${state.allTags.length
         ? ` <button id="cat-autocreate" class="link-btn small accent-text">✨ Create from my tags</button>` : ''}</li>`;
 }
@@ -56,10 +100,13 @@ function updateComposeCategory() {
 function renderCatRows() {
   const used = new Set(catDraft.flatMap(c => c.tags.map(t => t.toLowerCase())));
   const free = state.allTags.filter(t => !used.has(t.toLowerCase()));
-  $('cat-suggest').innerHTML = free.length
-    ? `<span class="muted small">Unassigned tags (tap to add to the row you're editing):</span> ` +
-      free.map(t => `<button type="button" class="chip" data-add-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join('')
-    : '';
+  const suggested = free.map(t => [t, suggestCategory(t, catDraft)]).filter(([, c]) => c);
+  const rest = free.filter(t => !suggested.some(([s]) => s === t));
+  $('cat-suggest').innerHTML =
+    (suggested.length ? `<div class="sug-line"><span class="muted small">Suggested:</span> ` + suggested.map(([t, c]) =>
+      `<button type="button" class="chip" data-add-tag="${escapeHtml(t)}" data-to="${catDraft.indexOf(c)}" style="--cat: var(--cat-${c.color})">＋#${escapeHtml(t)} → ${escapeHtml(c.icon || '')} ${escapeHtml(c.name || '…')}</button>`).join('') + '</div>' : '') +
+    (rest.length ? `<div class="sug-line"><span class="muted small">Unsorted tags (tap to add to the row you're editing):</span> ` +
+      rest.map(t => `<button type="button" class="chip" data-add-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join('') + '</div>' : '');
   $('cat-rows').innerHTML = catDraft.length ? catDraft.map((c, i) => `
     <div class="cat-row" data-idx="${i}" style="--cat: var(--cat-${c.color})">
       <div class="cat-row-top">
@@ -90,14 +137,9 @@ async function saveCategories() {
     .filter(c => c.name);
   const btn = $('cat-save');
   btn.disabled = true;
-  const { data, error } = await db.auth.updateUser({ data: { categories: cats } });
+  const ok = await saveCatList(cats, 'Categories saved');
   btn.disabled = false;
-  if (error) { toast(error.message, true); return; }
-  state.cats = data.user.user_metadata.categories || [];
-  if (state.cat && !state.cats.some(c => c.id === state.cat)) state.cat = null;
-  $('cat-dialog').close();
-  refresh();
-  toast('Categories saved');
+  if (ok) $('cat-dialog').close();
 }
 
 function wireCategories() {
@@ -116,8 +158,17 @@ function wireCategories() {
       $('cat-dialog').showModal();
       return;
     }
+    const t = e.target.closest('[data-tag]');
+    if (t) { setFilter({ tag: state.tag === t.dataset.tag ? null : t.dataset.tag, cat: null }); return; }
     const b = e.target.closest('[data-cat]');
     if (b) setFilter({ cat: state.cat === b.dataset.cat ? null : b.dataset.cat, tag: null });
+  });
+  $('tag-list').addEventListener('click', e => {
+    const b = e.target.closest('.assign-sug');
+    if (b) assignTag(b.dataset.assignTag, b.dataset.assignCat);
+  });
+  $('tag-list').addEventListener('change', e => {
+    if (e.target.classList.contains('assign-sel') && e.target.value) assignTag(e.target.dataset.assignTag, e.target.value);
   });
 
   $('cat-add').addEventListener('click', () => {
@@ -161,7 +212,8 @@ function wireCategories() {
   $('cat-suggest').addEventListener('click', e => {
     const b = e.target.closest('[data-add-tag]');
     if (!b || !catDraft.length) return;
-    const i = lastTagInput != null && catDraft[lastTagInput] ? lastTagInput : catDraft.length - 1;
+    const i = b.dataset.to != null ? +b.dataset.to
+      : lastTagInput != null && catDraft[lastTagInput] ? lastTagInput : catDraft.length - 1;
     catDraft[i].tags.push(b.dataset.addTag);
     renderCatRows();
   });
