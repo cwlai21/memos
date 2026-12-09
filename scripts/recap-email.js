@@ -12,7 +12,7 @@ const nodemailer = require('nodemailer');
 
 globalThis.marked = marked;
 globalThis.DOMPurify = { sanitize: html => html };   // your own content, to your own inbox
-const { escapeHtml, renderMarkdown, computeRecap, countTasks, localDateStr, WEEKDAYS } = require('../docs/common.js');
+const { escapeHtml, renderMarkdown, computeRecap, localDateStr, WEEKDAYS, CAT_COLORS, categoryFor, categoryForTag } = require('../docs/common.js');
 
 const env = (k, d) => process.env[k] || d;
 const APP_URL = env('APP_URL', 'https://cwlai21.github.io/memos/');
@@ -41,8 +41,20 @@ function openTaskLines(memos) {
   return out;
 }
 
-function buildEmail(memos, start, end, urls) {
-  const r = computeRecap(memos);
+const catHex = c => (CAT_COLORS[c.color] || CAT_COLORS.gray)[0];
+const tint = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+const unescapeHtml = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+// Email clients ignore CSS variables, so color #tags inline.
+function colorTags(html, cats) {
+  return html.replace(/<span class="tag" data-tag="([^"]*)">/g, (m, tag) => {
+    const cat = categoryForTag(unescapeHtml(tag), cats);
+    return cat ? `<span class="tag" style="background:${tint(catHex(cat), 0.14)};color:${catHex(cat)}">` : m;
+  });
+}
+
+function buildEmail(memos, start, end, urls, cats = []) {
+  const r = computeRecap(memos, cats);
   const last = new Date(end - 1);
   const fmt = d => d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
   const label = `${fmt(start)} – ${fmt(last)}, ${last.getFullYear()}`;
@@ -52,10 +64,14 @@ function buildEmail(memos, start, end, urls) {
   const tile = (v, l) => `<td style="background:#fff;border:1px solid #e7e5e4;border-radius:12px;padding:12px 14px;width:25%">
       <div style="font-size:24px;font-weight:700;color:#16a34a">${v}</div><div style="font-size:12px;color:#71717a">${l}</div></td>`;
 
-  const memoHtml = m => `
-    <div style="background:#fff;border:1px solid #e7e5e4;border-radius:12px;padding:12px 16px;margin:0 0 10px">
-      <div style="font-size:12px;color:#71717a;margin-bottom:4px">${new Date(m.created_at).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-      <div class="md">${renderMarkdown(m.content)}</div>
+  const memoHtml = m => {
+    const cat = categoryFor(m.tags, cats);
+    const edge = cat ? `border-left:4px solid ${catHex(cat)};` : '';
+    const badge = cat ? `<span style="color:${catHex(cat)};font-weight:600">${escapeHtml(cat.icon || '')} ${escapeHtml(cat.name)}</span> · ` : '';
+    return `
+    <div style="background:#fff;border:1px solid #e7e5e4;${edge}border-radius:12px;padding:12px 16px;margin:0 0 10px">
+      <div style="font-size:12px;color:#71717a;margin-bottom:4px">${badge}${new Date(m.created_at).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+      <div class="md">${colorTags(renderMarkdown(m.content), cats)}</div>
       ${m.attachments.length ? `<div>${m.attachments.map(a => {
         const u = urls[a.path];
         if (!u) return '';
@@ -64,6 +80,7 @@ function buildEmail(memos, start, end, urls) {
           : `<div style="margin-top:6px"><a href="${u}" style="color:#16a34a">📄 ${escapeHtml(a.name)}</a></div>`;
       }).join('')}</div>` : ''}
     </div>`;
+  };
 
   const shown = memos.slice(0, 100);
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8" />
@@ -87,8 +104,18 @@ function buildEmail(memos, start, end, urls) {
   </tr></table>
 
   ${r.memos === 0 ? `<p style="text-align:center;color:#71717a;padding:20px 0">No memos in the last two weeks. <a href="${APP_URL}" style="color:#16a34a">Write one?</a></p>` : `
+  ${r.categories.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Categories</h3>
+    <table role="presentation" style="width:100%;border-collapse:collapse">${r.categories.map(c => `
+      <tr><td style="padding:3px 8px 3px 0;white-space:nowrap;width:1%">${escapeHtml(c.icon || '')} ${escapeHtml(c.name)}</td>
+        <td style="padding:3px 0"><div style="height:8px;background:#f1f0ed;border-radius:4px"><div style="height:8px;width:${Math.round((c.count / r.categories[0].count) * 100)}%;background:${catHex(c)};border-radius:4px"></div></div></td>
+        <td style="padding:3px 0 3px 8px;color:#71717a;font-size:13px;width:1%">${c.count}</td></tr>`).join('')}</table>` : ''}
+
   ${r.tags.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Top tags</h3>
-    <div>${r.tags.slice(0, 10).map(([t, c]) => `<span style="display:inline-block;background:#dcfce7;color:#166534;border-radius:999px;padding:2px 10px;margin:0 6px 6px 0;font-size:13px">#${escapeHtml(t)} · ${c}</span>`).join('')}</div>` : ''}
+    <div>${r.tags.slice(0, 10).map(([t, c]) => {
+      const cat = categoryForTag(t, cats);
+      const colors = cat ? `background:${tint(catHex(cat), 0.14)};color:${catHex(cat)}` : 'background:#dcfce7;color:#166534';
+      return `<span style="display:inline-block;${colors};border-radius:999px;padding:2px 10px;margin:0 6px 6px 0;font-size:13px">#${escapeHtml(t)} · ${c}</span>`;
+    }).join('')}</div>` : ''}
 
   <h3 style="font-size:15px;margin:16px 0 8px">Busiest days</h3>
   <table role="presentation" style="width:100%;border-collapse:collapse"><tr style="vertical-align:bottom;height:70px">
@@ -124,7 +151,7 @@ async function main() {
 
   const { url, key } = supabaseConfig();
   const db = createClient(url, key, { auth: { persistSession: false } });
-  const { error: authError } = await db.auth.signInWithPassword({ email: env('MEMOS_EMAIL'), password: env('MEMOS_PASSWORD') });
+  const { data: auth, error: authError } = await db.auth.signInWithPassword({ email: env('MEMOS_EMAIL'), password: env('MEMOS_PASSWORD') });
   if (authError) throw new Error(`Supabase sign-in failed: ${authError.message}`);
 
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DAYS - 1));
@@ -143,7 +170,8 @@ async function main() {
     for (const d of data) if (d.signedUrl) urls[d.path] = d.signedUrl;
   }
 
-  const mail = buildEmail(memos, start, end, urls);
+  const cats = auth.user.user_metadata?.categories || [];
+  const mail = buildEmail(memos, start, end, urls, cats);
   if (env('RECAP_DRY_RUN') === 'true') {
     fs.writeFileSync('recap-preview.html', mail.html);
     console.log(`Dry run: wrote recap-preview.html (${mail.count} memos).`);

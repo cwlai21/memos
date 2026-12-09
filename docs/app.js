@@ -10,6 +10,9 @@ const state = {
   user:      null,
   view:      'home',     // 'home' | 'archived'
   tag:       null,       // active tag filter
+  cat:       null,       // active category filter (category id)
+  cats:      [],         // categories from user metadata
+  allTags:   [],         // every tag in use, for category matching/suggestions
   date:      null,       // active day filter, 'YYYY-MM-DD'
   search:    '',
   memos:     [],
@@ -97,6 +100,11 @@ function attachmentsHtml(list, editable = false) {
 function baseQuery(q) {
   q = q.eq('archived', state.view === 'archived');
   if (state.tag) q = q.contains('tags', [state.tag]);
+  if (state.cat) {
+    const cat = state.cats.find(c => c.id === state.cat);
+    // Category tags match case-insensitively, so include every spelling in use.
+    if (cat) q = q.overlaps('tags', [...new Set([...cat.tags, ...state.allTags.filter(t => categoryForTag(t, [cat]))])]);
+  }
   if (state.search) q = q.ilike('content', `%${state.search.replace(/[\\%_]/g, c => '\\' + c)}%`);
   if (state.date) {
     const start = new Date(state.date + 'T00:00:00');
@@ -133,6 +141,7 @@ async function loadStats() {
     if (data.length < 1000) break;
   }
   renderTags(rows);
+  renderCategories(rows);
   renderHeatmap(rows);
 }
 
@@ -150,9 +159,13 @@ function renderTags(rows) {
   const counts = {};
   for (const r of rows) for (const t of r.tags) counts[t] = (counts[t] || 0) + 1;
   const tags = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+  state.allTags = tags;
   $('tag-list').innerHTML = tags.length
-    ? tags.map(t => `<li><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
-        <span>#${escapeHtml(t)}</span><span class="count">${counts[t]}</span></button></li>`).join('')
+    ? tags.map(t => {
+        const cat = categoryForTag(t, state.cats);
+        return `<li><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}" ${cat ? `style="--cat: var(--cat-${cat.color})"` : ''}>
+        <span>${cat ? '<i class="dot"></i>' : ''}#${escapeHtml(t)}</span><span class="count">${counts[t]}</span></button></li>`;
+      }).join('')
     : '<li class="muted small">Write #tag in a memo</li>';
 }
 
@@ -181,6 +194,8 @@ function renderHeatmap(rows) {
 
 function renderFilterBar() {
   const chips = [];
+  const cat = state.cats.find(c => c.id === state.cat);
+  if (cat) chips.push(`<button class="chip" data-clear="cat" style="--cat: var(--cat-${cat.color})">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)} ×</button>`);
   if (state.tag) chips.push(`<button class="chip" data-clear="tag">#${escapeHtml(state.tag)} ×</button>`);
   if (state.date) chips.push(`<button class="chip" data-clear="date">${state.date} ×</button>`);
   $('filter-bar').innerHTML = chips.join('');
@@ -190,9 +205,11 @@ function renderFilterBar() {
 function memoHtml(m) {
   const archived = state.view === 'archived';
   const edited = new Date(m.updated_at) - new Date(m.created_at) > 60_000;
+  const cat = categoryFor(m.tags, state.cats);
   return `
-  <article class="memo card ${m.pinned && !archived ? 'pinned' : ''}" data-id="${m.id}">
+  <article class="memo card ${m.pinned && !archived ? 'pinned' : ''} ${catClass(cat)}" data-id="${m.id}" ${catStyle(cat)}>
     <header class="memo-head">
+      ${catBadge(cat)}
       <time title="${new Date(m.created_at).toLocaleString()}${edited ? ' · edited ' + new Date(m.updated_at).toLocaleString() : ''}">
         ${relativeTime(m.created_at)}${edited ? ' · edited' : ''}
       </time>
@@ -218,7 +235,9 @@ function memoHtml(m) {
 function renderList() {
   renderFilterBar();
   $('composer').classList.toggle('hidden', state.view === 'archived');
+  updateComposeCategory();
   $('memo-list').innerHTML = state.memos.map(memoHtml).join('');
+  decorateTags($('memo-list'));
   $('memo-list').querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   $('memo-list').querySelectorAll('.memo-body').forEach(body => {
     body.querySelectorAll('input[type=checkbox]').forEach((cb, i) => {
@@ -227,7 +246,7 @@ function renderList() {
     });
   });
   $('load-more').classList.toggle('hidden', !state.hasMore);
-  const filtered = state.tag || state.date || state.search;
+  const filtered = state.tag || state.cat || state.date || state.search;
   $('empty').textContent = filtered ? 'Nothing matches.' : state.view === 'archived' ? 'No archived memos.' : 'No memos yet.';
   $('empty').classList.toggle('hidden', state.memos.length > 0);
 }
@@ -351,7 +370,7 @@ function autoGrow(ta) {
 
 function setFilter(patch) {
   // Picking a tag or day from the sidebar while on Recap jumps back to the timeline.
-  if (state.view === 'recap' && !patch.view && (patch.tag || patch.date)) patch.view = 'home';
+  if (state.view === 'recap' && !patch.view && (patch.tag || patch.cat || patch.date)) patch.view = 'home';
   Object.assign(state, patch);
   document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x.dataset.view === state.view));
   closeSidebar();
@@ -366,7 +385,7 @@ function wireUi() {
   const ta = $('compose-text');
   ta.value = readDraft();
   autoGrow(ta);
-  ta.addEventListener('input', () => { autoGrow(ta); writeDraft(ta.value); });
+  ta.addEventListener('input', () => { autoGrow(ta); writeDraft(ta.value); updateComposeCategory(); });
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); createMemo(); }
   });
@@ -455,6 +474,8 @@ function wireUi() {
 function showApp(user) {
   const changed = state.user?.id !== user?.id;
   state.user = user;
+  state.cats = user?.user_metadata?.categories || [];
+  if (user) { renderCategories(); updateComposeCategory(); }
   $('login-view').classList.toggle('hidden', !!user);
   $('app-view').classList.toggle('hidden', !user);
   if (user && changed) refresh();
@@ -465,6 +486,7 @@ function showApp(user) {
 document.addEventListener('DOMContentLoaded', () => {
   wireUi();
   wireRecap();
+  wireCategories();
   db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));
   db.auth.onAuthStateChange((_event, session) => showApp(session?.user || null));
 });

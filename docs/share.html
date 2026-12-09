@@ -54,6 +54,10 @@
           ${tile(s.memos, 'memos')}${tile(s.activeDays, 'active days')}${tile(s.longestStreak, 'day streak')}${tile(s.photos, 'photos')}
         </div>
         <div class="recap-grid">
+          ${(s.categories || []).length ? `<div class="card recap-card"><h3 class="recap-h">Categories</h3>
+            ${s.categories.map(c => `<div class="bar-row" style="--cat: var(--cat-${escapeHtml(c.color)})"><span class="bar-label">${escapeHtml(c.icon || '')} ${escapeHtml(c.name)}</span>
+              <span class="bar"><span style="width:${(c.count / s.categories[0].count) * 100}%;background:var(--cat)"></span></span><span class="bar-n">${c.count}</span></div>`).join('')}
+          </div>` : ''}
           ${s.tags.length ? `<div class="card recap-card"><h3 class="recap-h">Top tags</h3>
             ${s.tags.slice(0, 8).map(([t, c]) => `<div class="bar-row"><span class="bar-label">#${escapeHtml(t)}</span>
               <span class="bar"><span style="width:${(c / maxTag) * 100}%"></span></span><span class="bar-n">${c}</span></div>`).join('')}
@@ -63,13 +67,19 @@
               <span class="wd-bar" style="height:${(n / maxWd) * 100}%"></span><span class="wd-l">${WEEKDAYS[i][0]}</span></div>`).join('')}</div>
           </div>
         </div>
-        ${d.memos.length ? `<h3 class="recap-h">Highlights</h3><div class="memo-list">${d.memos.map(m => `
-          <article class="memo card">
-            <header class="memo-head"><time>${new Date(m.created_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}</time></header>
+        ${d.memos.length ? `<h3 class="recap-h">Highlights</h3><div class="memo-list">${d.memos.map(m => {
+            const cat = categoryFor(m.tags, d.cats);
+            return `
+          <article class="memo card ${cat ? 'has-cat' : ''}" ${cat ? `style="--cat: var(--cat-${escapeHtml(cat.color)})"` : ''}>
+            <header class="memo-head">${cat ? `<span class="cat-badge">${escapeHtml(cat.icon || '')} ${escapeHtml(cat.name)}</span>` : ''}<time>${new Date(m.created_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}</time></header>
             <div class="memo-body md">${renderMarkdown(m.content)}</div>
             ${attachments(m.attachments)}
-          </article>`).join('')}</div>` : ''}
+          </article>`; }).join('')}</div>` : ''}
         <p class="share-footer">Shared from Memos Lite</p>`;
+      page.querySelectorAll('.tag').forEach(el => {
+        const cat = categoryForTag(el.dataset.tag, d.cats);
+        if (cat) el.style.setProperty('--cat', `var(--cat-${cat.color})`);
+      });
       page.querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
       page.querySelectorAll('.memo-body input[type=checkbox]').forEach(cb => { cb.disabled = true; });
     }

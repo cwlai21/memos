@@ -1,0 +1,148 @@
+// ---- Categories: colored edge + icon per memo, derived from its tags ----
+// Uses globals from common.js and app.js (db, state, $, toast, setFilter, ...).
+
+const ICON_PRESETS = ['🎾', '📚', '💼', '💡', '🏃', '🍳', '✈️', '🎵', '💰', '❤️', '🏠', '📝', '🎯', '🧘', '🛒', '📷'];
+let catStatRows = [];   // last stats rows, for per-category counts
+let catDraft = [];      // working copy while the dialog is open
+let lastTagInput = null;
+
+const catClass = cat => (cat ? 'has-cat' : '');
+const catStyle = cat => (cat ? `style="--cat: var(--cat-${cat.color})"` : '');
+const catBadge = cat => (cat ? `<span class="cat-badge">${escapeHtml(cat.icon || '•')} ${escapeHtml(cat.name)}</span>` : '');
+
+// Tint #tags inside rendered memos with their category's color.
+function decorateTags(root, cats = state.cats) {
+  root.querySelectorAll('.tag').forEach(el => {
+    const cat = categoryForTag(el.dataset.tag, cats);
+    if (cat) el.style.setProperty('--cat', `var(--cat-${cat.color})`);
+  });
+}
+
+function renderCategories(rows) {
+  if (rows) catStatRows = rows;
+  const counts = {};
+  for (const r of catStatRows) {
+    const cat = categoryFor(r.tags, state.cats);
+    if (cat) counts[cat.id] = (counts[cat.id] || 0) + 1;
+  }
+  $('cat-list').innerHTML = state.cats.length
+    ? state.cats.map(c => `<li><button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat: var(--cat-${c.color})">
+        <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button></li>`).join('')
+    : '<li class="muted small">Group tags into colored categories</li>';
+}
+
+function updateComposeCategory() {
+  const cat = categoryFor(extractTags($('compose-text').value), state.cats);
+  const el = $('compose-cat');
+  el.innerHTML = cat ? catBadge(cat) : '';
+  el.style.cssText = cat ? `--cat: var(--cat-${cat.color})` : '';
+  $('composer').classList.toggle('has-cat', !!cat);
+  if (cat) $('composer').style.setProperty('--cat', `var(--cat-${cat.color})`);
+}
+
+// ---- Manage dialog ----
+function renderCatRows() {
+  const used = new Set(catDraft.flatMap(c => c.tags.map(t => t.toLowerCase())));
+  const free = state.allTags.filter(t => !used.has(t.toLowerCase()));
+  $('cat-suggest').innerHTML = free.length
+    ? `<span class="muted small">Unassigned tags (tap to add to the row you're editing):</span> ` +
+      free.map(t => `<button type="button" class="chip" data-add-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`).join('')
+    : '';
+  $('cat-rows').innerHTML = catDraft.length ? catDraft.map((c, i) => `
+    <div class="cat-row" data-idx="${i}" style="--cat: var(--cat-${c.color})">
+      <div class="cat-row-top">
+        <input class="cat-icon-in" value="${escapeHtml(c.icon)}" aria-label="Icon" maxlength="8" />
+        <input class="cat-name-in" value="${escapeHtml(c.name)}" placeholder="Category name" aria-label="Name" />
+        <button type="button" class="icon-btn" data-move="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" class="icon-btn" data-move="1" aria-label="Move down" ${i === catDraft.length - 1 ? 'disabled' : ''}>↓</button>
+        <button type="button" class="icon-btn danger-text" data-remove aria-label="Delete category">✕</button>
+      </div>
+      <div class="swatches">${Object.keys(CAT_COLORS).map(k => `
+        <button type="button" class="swatch ${c.color === k ? 'on' : ''}" data-color="${k}" style="--sw: var(--cat-${k})" aria-label="${k}"></button>`).join('')}
+      </div>
+      <div class="icon-picks">${ICON_PRESETS.map(ic => `<button type="button" data-icon="${ic}">${ic}</button>`).join('')}</div>
+      <input class="cat-tags-in" value="${escapeHtml(c.tags.join(' '))}" placeholder="Tags, e.g. tennis 網球" aria-label="Tags" />
+    </div>`).join('') : '<p class="muted small">No categories yet.</p>';
+}
+
+function openCatDialog() {
+  catDraft = state.cats.map(c => ({ ...c, tags: [...c.tags] }));
+  renderCatRows();
+  closeSidebar();
+  $('cat-dialog').showModal();
+}
+
+async function saveCategories() {
+  const cats = catDraft
+    .map(c => ({ ...c, name: c.name.trim(), icon: c.icon.trim(), tags: parseTagList(c.tags.join(' ')) }))
+    .filter(c => c.name);
+  const btn = $('cat-save');
+  btn.disabled = true;
+  const { data, error } = await db.auth.updateUser({ data: { categories: cats } });
+  btn.disabled = false;
+  if (error) { toast(error.message, true); return; }
+  state.cats = data.user.user_metadata.categories || [];
+  if (state.cat && !state.cats.some(c => c.id === state.cat)) state.cat = null;
+  $('cat-dialog').close();
+  refresh();
+  toast('Categories saved');
+}
+
+function wireCategories() {
+  // Keep focus in the icon field so the preset row (shown while it's focused) stays open on tap.
+  $('cat-rows').addEventListener('mousedown', e => { if (e.target.closest('[data-icon]')) e.preventDefault(); });
+  $('cat-manage').addEventListener('click', openCatDialog);
+  $('cat-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-cat]');
+    if (b) setFilter({ cat: state.cat === b.dataset.cat ? null : b.dataset.cat, tag: null });
+  });
+
+  $('cat-add').addEventListener('click', () => {
+    const color = Object.keys(CAT_COLORS)[catDraft.length % Object.keys(CAT_COLORS).length];
+    catDraft.push({ id: crypto.randomUUID(), name: '', icon: ICON_PRESETS[catDraft.length % ICON_PRESETS.length], color, tags: [] });
+    renderCatRows();
+    $('cat-rows').querySelector('.cat-row:last-child .cat-name-in')?.focus();
+  });
+
+  const rows = $('cat-rows');
+  rows.addEventListener('input', e => {
+    const row = e.target.closest('.cat-row');
+    if (!row) return;
+    const c = catDraft[+row.dataset.idx];
+    if (e.target.classList.contains('cat-name-in')) c.name = e.target.value;
+    if (e.target.classList.contains('cat-icon-in')) c.icon = e.target.value;
+    if (e.target.classList.contains('cat-tags-in')) c.tags = parseTagList(e.target.value);
+  });
+  // Refresh the unassigned-tag suggestions once a tags field is left.
+  rows.addEventListener('change', e => { if (e.target.classList.contains('cat-tags-in')) renderCatRows(); });
+  rows.addEventListener('focusin', e => {
+    if (e.target.classList.contains('cat-tags-in')) lastTagInput = +e.target.closest('.cat-row').dataset.idx;
+  });
+  rows.addEventListener('click', e => {
+    const row = e.target.closest('.cat-row');
+    if (!row) return;
+    const i = +row.dataset.idx;
+    const ic = e.target.closest('[data-icon]');
+    if (ic) { catDraft[i].icon = ic.dataset.icon; row.querySelector('.cat-icon-in').value = ic.dataset.icon; return; }
+    const sw = e.target.closest('[data-color]');
+    const mv = e.target.closest('[data-move]');
+    if (sw) catDraft[i].color = sw.dataset.color;
+    else if (mv) {
+      const j = i + +mv.dataset.move;
+      [catDraft[i], catDraft[j]] = [catDraft[j], catDraft[i]];
+    } else if (e.target.closest('[data-remove]')) catDraft.splice(i, 1);
+    else return;
+    renderCatRows();
+  });
+
+  $('cat-suggest').addEventListener('click', e => {
+    const b = e.target.closest('[data-add-tag]');
+    if (!b || !catDraft.length) return;
+    const i = lastTagInput != null && catDraft[lastTagInput] ? lastTagInput : catDraft.length - 1;
+    catDraft[i].tags.push(b.dataset.addTag);
+    renderCatRows();
+  });
+
+  $('cat-cancel').addEventListener('click', () => $('cat-dialog').close());
+  $('cat-form').addEventListener('submit', e => { e.preventDefault(); saveCategories(); });
+}

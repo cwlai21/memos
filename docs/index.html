@@ -37,6 +37,8 @@
         <button class="view-btn" data-view="archived">Archived</button>
       </nav>
       <div id="heatmap" class="heatmap" aria-label="Activity, last 12 weeks"></div>
+      <div class="side-title side-title-row">Categories <button id="cat-manage" class="link-btn small">Manage</button></div>
+      <ul id="cat-list" class="tag-list cat-list"></ul>
       <div class="side-title">Tags</div>
       <ul id="tag-list" class="tag-list"></ul>
       <div class="side-footer">
@@ -60,6 +62,7 @@
           <label class="icon-btn" title="Attach image or file">
             📎<input id="compose-file" type="file" multiple hidden />
           </label>
+          <span id="compose-cat" class="compose-cat"></span>
           <span class="hint">⌘/Ctrl + Enter</span>
           <button type="submit" class="btn primary" id="compose-save">Save</button>
         </div>
@@ -91,7 +94,7 @@
             <strong>Share this recap</strong>
             <span id="share-count" class="muted small"></span>
           </div>
-          <label class="check small"><input type="checkbox" id="share-tags" checked /> Include tag names</label>
+          <label class="check small"><input type="checkbox" id="share-tags" checked /> Include tag &amp; category names</label>
           <p class="muted small share-note">Shared: the stats above plus only the memos you tick. Everything else stays private.</p>
           <div class="share-row">
             <button id="share-image" class="btn">🖼 Share image</button>
@@ -104,6 +107,20 @@
     </main>
   </div>
 
+  <dialog id="cat-dialog" class="cat-dialog">
+    <form id="cat-form" method="dialog">
+      <h2>Categories</h2>
+      <p class="muted small">A memo takes the color and icon of the first category that shares one of its tags.</p>
+      <div id="cat-rows" class="cat-rows"></div>
+      <button type="button" id="cat-add" class="btn ghost">+ Add category</button>
+      <div id="cat-suggest" class="cat-suggest"></div>
+      <div class="dialog-bar">
+        <button type="button" id="cat-cancel" class="btn ghost">Cancel</button>
+        <button type="submit" id="cat-save" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast hidden"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -112,6 +129,7 @@
   <script src="config.js"></script>
   <script src="common.js"></script>
   <script src="app.js"></script>
+  <script src="categories.js"></script>
   <script src="recap.js"></script>
 </body>
 </html>

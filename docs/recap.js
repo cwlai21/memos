@@ -50,7 +50,7 @@ async function loadRecap() {
     if (token !== state.recapToken) return;
     state.recapMemos = memos;
     state.recapPast = past;
-    state.recapStats = computeRecap(memos);
+    state.recapStats = computeRecap(memos, state.cats);
     state.recapSel = new Set([...state.recapSel].filter(id => memos.some(m => m.id === id)));
     renderRecap();
     loadSharedLinks();
@@ -64,10 +64,12 @@ function statTile(value, label) {
 }
 
 function recapMemoHtml(m, selectable) {
+  const cat = categoryFor(m.tags, state.cats);
   return `
-  <article class="memo card recap-memo ${state.recapSel.has(m.id) ? 'selected' : ''}" data-id="${m.id}">
+  <article class="memo card recap-memo ${state.recapSel.has(m.id) ? 'selected' : ''} ${catClass(cat)}" data-id="${m.id}" ${catStyle(cat)}>
     <header class="memo-head">
       ${selectable ? `<label class="check"><input type="checkbox" class="sel" ${state.recapSel.has(m.id) ? 'checked' : ''} /> Share</label>` : ''}
+      ${catBadge(cat)}
       <time title="${new Date(m.created_at).toLocaleString()}">${new Date(m.created_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}</time>
     </header>
     <div class="memo-body md">${renderMarkdown(m.content)}</div>
@@ -99,16 +101,26 @@ function renderRecap() {
 
   if (!memos.length) {
     $('recap-body').innerHTML = html + '<p class="empty">No memos in this period.</p>';
+    decorateTags($('recap-body'));
     updateShareCount();
     return;
   }
 
   html += `<div class="recap-grid">
+    ${r.categories.length ? `<div class="card recap-card">
+      <h3 class="recap-h">Categories</h3>
+      ${r.categories.map(c => `
+        <div class="bar-row" style="--cat: var(--cat-${c.color})"><span class="bar-label">${escapeHtml(c.icon || '')} ${escapeHtml(c.name)}</span>
+          <span class="bar"><span style="width:${(c.count / r.categories[0].count) * 100}%;background:var(--cat)"></span></span><span class="bar-n">${c.count}</span></div>`).join('')}
+    </div>` : ''}
     <div class="card recap-card">
       <h3 class="recap-h">Top tags</h3>
-      ${r.tags.length ? r.tags.slice(0, 8).map(([t, c]) => `
+      ${r.tags.length ? r.tags.slice(0, 8).map(([t, c]) => {
+        const cat = categoryForTag(t, state.cats);
+        return `
         <div class="bar-row"><span class="bar-label">#${escapeHtml(t)}</span>
-          <span class="bar"><span style="width:${(c / maxTag) * 100}%"></span></span><span class="bar-n">${c}</span></div>`).join('')
+          <span class="bar"><span style="width:${(c / maxTag) * 100}%${cat ? `;background:var(--cat-${cat.color})` : ''}"></span></span><span class="bar-n">${c}</span></div>`;
+      }).join('')
         : '<p class="muted small">No tags this period.</p>'}
     </div>
     <div class="card recap-card">
@@ -131,6 +143,7 @@ function renderRecap() {
     <div class="memo-list">${memos.map(m => recapMemoHtml(m, true)).join('')}</div>`;
 
   $('recap-body').innerHTML = html;
+  decorateTags($('recap-body'));
   $('recap-body').querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   $('recap-body').querySelectorAll('.memo-body input[type=checkbox]').forEach(cb => { cb.disabled = true; });
   updateShareCount();
@@ -294,15 +307,21 @@ async function createShareLink() {
       for (const d of data) urls[d.path] = d.signedUrl;
     }
     const { start, end } = periodRange(state.recapKind, state.recapOffset);
-    const stats = { ...state.recapStats, tags: $('share-tags').checked ? state.recapStats.tags.slice(0, 10) : [] };
+    const names = $('share-tags').checked;
+    const stats = { ...state.recapStats, tags: names ? state.recapStats.tags.slice(0, 10) : [], categories: names ? state.recapStats.categories : [] };
+    // Only the categories the shared memos use, so their colors/icons render on the public page.
+    const cats = state.cats.filter(c => picked.some(m => categoryFor(m.tags, state.cats) === c))
+      .map(({ id, name, icon, color, tags }) => ({ id, name, icon, color, tags }));
     const data = {
       kind: state.recapKind,
       label: $('recap-label').textContent,
       start: start.toISOString(),
       end: end.toISOString(),
       stats,
+      cats,
       memos: picked.map(m => ({
         content: m.content,
+        tags: m.tags,
         created_at: m.created_at,
         attachments: m.attachments.map(a => ({ name: a.name, type: a.type, url: urls[a.path] })).filter(a => a.url),
       })),

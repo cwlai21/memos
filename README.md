@@ -12,6 +12,9 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
 - Draft auto-saved while typing; ⌘/Ctrl+Enter to save; paste images straight in
 - Light/dark mode, phone layout, "Add to Home Screen" icon
 - Export all memos as JSON
+- **Categories**: group tags into categories with an icon + color (sidebar → Categories → Manage).
+  Memos get a colored edge, icon badge and tinted tags; filter by category. Stored in your Supabase
+  auth user metadata (no table needed); also used in Recap, shared links and the recap email.
 - **Recap** view (Week / Month / Year): stats, top tags, busiest weekdays, photos, "on this day"
 - Share a recap as a PNG image, or as a public link (`share.html?id=…`) with only the memos you tick;
   links can be revoked from the Recap page. Photos in shared links use signed URLs valid for 1 year.

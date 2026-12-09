@@ -62,6 +62,35 @@ function plainText(text) {
     .trim();
 }
 
+// ---- Categories ----
+// Stored in the user's auth metadata as [{ id, name, icon, color, tags: [] }].
+// A memo belongs to the first category (in list order) sharing one of its tags.
+const CAT_COLORS = {   // key: [light, dark]
+  green:  ['#16a34a', '#4ade80'],
+  blue:   ['#2563eb', '#60a5fa'],
+  orange: ['#ea580c', '#fb923c'],
+  purple: ['#9333ea', '#c084fc'],
+  pink:   ['#db2777', '#f472b6'],
+  red:    ['#dc2626', '#f87171'],
+  teal:   ['#0d9488', '#2dd4bf'],
+  yellow: ['#a16207', '#facc15'],
+  gray:   ['#57534e', '#a8a29e'],
+};
+
+function categoryForTag(tag, cats) {
+  const t = String(tag).toLowerCase();
+  return (cats || []).find(c => c.tags.some(x => x.toLowerCase() === t)) || null;
+}
+
+function categoryFor(tags, cats) {
+  const low = new Set((tags || []).map(t => t.toLowerCase()));
+  return (cats || []).find(c => c.tags.some(x => low.has(x.toLowerCase()))) || null;
+}
+
+function parseTagList(text) {
+  return [...new Set(String(text).split(/[\s,，、#]+/).map(t => t.trim()).filter(Boolean))];
+}
+
 // ---- Recap ----
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -88,8 +117,8 @@ function periodRange(kind, offset = 0, now = new Date()) {
   return { start, end, label };
 }
 
-function computeRecap(memos) {
-  const tagCounts = {}, dayCounts = {};
+function computeRecap(memos, cats = []) {
+  const tagCounts = {}, dayCounts = {}, catCounts = {};
   const weekdays = [0, 0, 0, 0, 0, 0, 0];
   let photos = 0, files = 0, openTasks = 0, doneTasks = 0;
   for (const m of memos) {
@@ -98,6 +127,8 @@ function computeRecap(memos) {
     dayCounts[k] = (dayCounts[k] || 0) + 1;
     weekdays[(d.getDay() + 6) % 7]++;
     for (const t of m.tags || []) tagCounts[t] = (tagCounts[t] || 0) + 1;
+    const cat = categoryFor(m.tags, cats);
+    if (cat) catCounts[cat.id] = (catCounts[cat.id] || 0) + 1;
     for (const a of m.attachments || []) (a.type || '').startsWith('image/') ? photos++ : files++;
     const t = countTasks(m.content);
     openTasks += t.open; doneTasks += t.done;
@@ -117,11 +148,15 @@ function computeRecap(memos) {
     longestStreak,
     photos, files, openTasks, doneTasks,
     tags: Object.entries(tagCounts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+    categories: cats.filter(c => catCounts[c.id])
+      .map(c => ({ name: c.name, icon: c.icon, color: c.color, count: catCounts[c.id] }))
+      .sort((a, b) => b.count - a.count),
     weekdays,
     busiestDay: busiest ? { date: busiest, count: dayCounts[busiest] } : null,
   };
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { escapeHtml, localDateStr, extractTags, renderMarkdown, countTasks, plainText, periodRange, computeRecap, WEEKDAYS };
+  module.exports = { escapeHtml, localDateStr, extractTags, renderMarkdown, countTasks, plainText, periodRange, computeRecap, WEEKDAYS,
+    CAT_COLORS, categoryFor, categoryForTag };
 }
