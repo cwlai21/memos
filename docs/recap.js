@@ -72,7 +72,7 @@ function recapMemoHtml(m, selectable) {
       ${catBadge(cat)}
       <time title="${new Date(m.created_at).toLocaleString()}">${new Date(m.created_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}</time>
     </header>
-    <div class="memo-body md">${renderMarkdown(m.content)}</div>
+    <div class="memo-body md">${renderMemoBody(m.content, cat)}</div>
     ${attachmentsHtml(m.attachments)}
   </article>`;
 }
@@ -311,7 +311,7 @@ async function createShareLink() {
     const stats = { ...state.recapStats, tags: names ? state.recapStats.tags.slice(0, 10) : [], categories: names ? state.recapStats.categories : [] };
     // Only the categories the shared memos use, so their colors/icons render on the public page.
     const cats = state.cats.filter(c => picked.some(m => categoryFor(m.tags, state.cats) === c))
-      .map(({ id, name, icon, color, tags }) => ({ id, name, icon, color, tags }));   // tags include learned ones
+      .map(({ id, name, icon, color, tags, learned }) => ({ id, name, icon, color, tags, learned }));
     const data = {
       kind: state.recapKind,
       label: $('recap-label').textContent,

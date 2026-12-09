@@ -12,7 +12,7 @@ const nodemailer = require('nodemailer');
 
 globalThis.marked = marked;
 globalThis.DOMPurify = { sanitize: html => html };   // your own content, to your own inbox
-const { escapeHtml, renderMarkdown, computeRecap, localDateStr, WEEKDAYS, CAT_COLORS, categoryFor, categoryForTag, expandCategories } = require('../docs/common.js');
+const { escapeHtml, renderMemoBody, computeRecap, localDateStr, WEEKDAYS, CAT_COLORS, categoryFor, categoryForTag, expandCategories } = require('../docs/common.js');
 
 const env = (k, d) => process.env[k] || d;
 const APP_URL = env('APP_URL', 'https://cwlai21.github.io/memos/');
@@ -71,7 +71,7 @@ function buildEmail(memos, start, end, urls, cats = []) {
     return `
     <div style="background:#fff;border:1px solid #e7e5e4;${edge}border-radius:12px;padding:12px 16px;margin:0 0 10px">
       <div style="font-size:12px;color:#71717a;margin-bottom:4px">${badge}${new Date(m.created_at).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-      <div class="md">${colorTags(renderMarkdown(m.content), cats)}</div>
+      <div class="md">${colorTags(renderMemoBody(m.content, cat), cats)}</div>
       ${m.attachments.length ? `<div>${m.attachments.map(a => {
         const u = urls[a.path];
         if (!u) return '';

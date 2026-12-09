@@ -80,7 +80,8 @@ function renderCategories(rows) {
   const tagCounts = state.tagCounts || {};
   $('cat-list').innerHTML = state.cats.length
     ? state.cats.map(c => {
-        const tags = state.allTags.filter(t => categoryForTag(t, state.cats) === c);
+        // The tag named like the category is the category itself, so only list its sub-tags.
+        const tags = state.allTags.filter(t => categoryForTag(t, state.cats) === c && t.toLowerCase() !== c.name.toLowerCase());
         return `<li style="--cat: var(--cat-${c.color})">
         <button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}">
           <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button>

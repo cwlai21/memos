@@ -234,7 +234,7 @@ function memoHtml(m) {
         </div>
       </details>
     </header>
-    <div class="memo-body md">${renderMarkdown(m.content)}</div>
+    <div class="memo-body md">${renderMemoBody(m.content, cat)}</div>
     ${attachmentsHtml(m.attachments)}
   </article>`;
 }

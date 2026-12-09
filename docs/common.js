@@ -39,6 +39,20 @@ function renderMarkdown(text) {
   return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
 }
 
+// Rendered memo body with the leading category tag removed: memos are written
+// "#Tennis #FlexTennis ...", and the card header already shows the category.
+// Only a tag at the very start is dropped, so mid-sentence tags still read normally.
+function renderMemoBody(content, cat) {
+  let html = renderMarkdown(content);
+  if (!cat) return html;
+  const own = cat.tags.filter(t => !(cat.learned || []).includes(t)).map(t => t.toLowerCase());
+  html = html.replace(/^(<p>)<span class="tag" data-tag="([^"]*)"[^>]*>[^<]*<\/span>(?:\s|<br\s*\/?>)*/, (m, p, tag) => {
+    const t = tag.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    return own.includes(t.toLowerCase()) ? p : m;
+  });
+  return html.replace(/^<p>\s*<\/p>\s*/, '');
+}
+
 // Count "- [ ]" / "- [x]" tasks outside fenced code.
 function countTasks(text) {
   let open = 0, done = 0;
@@ -189,5 +203,5 @@ function computeRecap(memos, cats = []) {
 
 if (typeof module !== 'undefined') {
   module.exports = { escapeHtml, localDateStr, extractTags, renderMarkdown, countTasks, plainText, periodRange, computeRecap, WEEKDAYS,
-    CAT_COLORS, categoryFor, categoryForTag, expandCategories };
+    CAT_COLORS, categoryFor, categoryForTag, expandCategories, renderMemoBody };
 }
