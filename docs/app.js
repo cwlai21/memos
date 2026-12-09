@@ -153,16 +153,22 @@ const isWeekMode = () => state.view === 'home' && !state.tag && !state.cat && !s
 
 async function loadWeek(token) {
   const { start, end } = periodRange('week', state.week);
-  const [week, pinned] = await Promise.all([
+  const [week, pinned, upcoming] = await Promise.all([
     fetchAll(() => db.from('memos').select('*').eq('archived', false)
       .gte('created_at', start.toISOString()).lt('created_at', end.toISOString())
       .order('created_at', { ascending: false })),
     state.week === 0
       ? db.from('memos').select('*').eq('archived', false).eq('pinned', true).order('created_at', { ascending: false }).then(r => r.data || [])
       : [],
+    state.week === 0   // reminders from an hour ago onward, soonest first
+      ? db.from('memos').select('*').eq('archived', false).gte('remind_at', new Date(Date.now() - 3600e3).toISOString())
+          .order('remind_at', { ascending: true }).then(r => r.data || [])
+      : [],
   ]);
   if (token !== state.loadToken) return;
-  const memos = [...pinned, ...week.filter(m => !pinned.some(p => p.id === m.id))];
+  state.upcoming = upcoming;
+  const seen = new Set();
+  const memos = [...upcoming, ...pinned, ...week].filter(m => !seen.has(m.id) && seen.add(m.id));
   await signUrls(memos.flatMap(m => m.attachments.map(a => a.path)));
   if (token !== state.loadToken) return;
   state.memos = memos;
@@ -286,12 +292,14 @@ function memoHtml(m, withDate = false) {
             ? `<button data-act="restore">Restore</button>`
             : `<button data-act="edit">Edit</button>
                <button data-act="pin">${m.pinned ? 'Unpin' : 'Pin'}</button>
+               ${m.remind_at ? '<button data-act="unremind">Remove reminder</button>' : ''}
                <button data-act="copy">Copy text</button>
                <button data-act="archive">Archive</button>`}
           <button data-act="delete" class="danger">Delete</button>
         </div>
       </details>
     </header>
+    ${m.remind_at ? `<div class="remind-line">${remindPill(m)}</div>` : ''}
     <div class="memo-body md">${renderMemoBody(m.content, cat)}</div>
     ${attachmentsHtml(m.attachments)}
   </article>`;
@@ -355,10 +363,13 @@ function groupedHtml(memos) {
 // Week view: every day of the week up to today, newest first; empty days stay as slim rows.
 function weekHtml() {
   const { start, end } = periodRange('week', state.week);
-  const pinned = state.week === 0 ? state.memos.filter(m => m.pinned) : [];
-  const groups = byDay(state.memos.filter(m => !pinned.includes(m)));
+  const upIds = new Set(state.week === 0 ? (state.upcoming || []).map(m => m.id) : []);
+  const upcoming = state.memos.filter(m => upIds.has(m.id));
+  const pinned = state.week === 0 ? state.memos.filter(m => m.pinned && !upIds.has(m.id)) : [];
+  const groups = byDay(state.memos.filter(m => !pinned.includes(m) && !upIds.has(m.id)));
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  let html = pinned.length
+  let html = upcomingHtml(upcoming);
+  html += pinned.length
     ? `<section class="day pinned-day"><div class="day-head"><span>📌 Pinned</span></div><div class="day-memos">${pinned.map(m => memoHtml(m, true)).join('')}</div></section>` : '';
   for (let d = new Date(end.getTime() - 86400000); d >= start; d.setDate(d.getDate() - 1)) {
     if (d > today) continue;
@@ -373,7 +384,8 @@ function renderWeekBar() {
   $('week-bar').classList.toggle('hidden', !show);
   if (!show) return;
   const { label } = periodRange('week', state.week);
-  const n = state.memos.filter(m => !(state.week === 0 && m.pinned)).length;
+  const { start, end } = periodRange('week', state.week);
+  const n = state.memos.filter(m => new Date(m.created_at) >= start && new Date(m.created_at) < end).length;
   $('week-label').innerHTML = `<strong>${state.week === 0 ? 'This week' : state.week === -1 ? 'Last week' : label.split(',')[0]}</strong>
     <span class="muted small">${label} · ${n} memo${n === 1 ? '' : 's'}</span>`;
   $('week-next').disabled = state.week >= 0;
@@ -411,9 +423,13 @@ async function createMemo() {
     const attachments = await uploadFiles(state.pending);
     const row = { content: text, tags: extractTags(text), attachments };
     if (state.composeDate) row.created_at = row.updated_at = state.composeDate.toISOString();
+    const remind = readRemindRow($('compose-remind'));
+    if (remind.remind_at) Object.assign(row, remind);
     const { error } = await db.from('memos').insert(row);
     if (error) throw error;
     if (!state.date) { state.composeDate = null; renderComposeDate(); }
+    resetComposeRemind();
+    if (remind.remind_at) toast(`⏰ Reminder set for ${fmtRemind(new Date(remind.remind_at))}`);
     $('compose-text').value = '';
     writeDraft('');
     state.pending = [];
@@ -449,8 +465,10 @@ function startEdit(m) {
   card.innerHTML = `
     <textarea class="edit-text">${escapeHtml(m.content)}</textarea>
     <div class="edit-atts"></div>
+    <div class="remind-row ${m.remind_at ? '' : 'hidden'}">${remindRowHtml(m.remind_at, m.remind_lead ?? 60)}</div>
     <div class="composer-bar">
       <label class="icon-btn" title="Attach">📎<input type="file" multiple hidden class="edit-file" /></label>
+      <button type="button" class="icon-btn edit-remind-btn ${m.remind_at ? 'on' : ''}" title="Reminder">⏰</button>
       <label class="date-in" title="Date">📅 <input type="datetime-local" class="edit-date" value="${toLocalInput(new Date(m.created_at))}" max="${toLocalInput(new Date())}" /></label>
       <span class="hint">⌘/Ctrl + Enter · Esc</span>
       <button type="button" class="btn ghost" data-edit="cancel">Cancel</button>
@@ -474,6 +492,10 @@ function startEdit(m) {
       const patch = { content: text, tags: extractTags(text), attachments: [...attachments, ...uploaded] };
       const dateVal = card.querySelector('.edit-date').value;
       if (dateVal && dateVal !== toLocalInput(new Date(m.created_at))) patch.created_at = new Date(dateVal).toISOString();
+      const remind = readRemindRow(card.querySelector('.remind-row'));
+      const remindChanged = (remind.remind_at || null) !== (m.remind_at ? new Date(m.remind_at).toISOString() : null)
+        || (remind.remind_at && remind.remind_lead !== m.remind_lead);
+      if (remindChanged) Object.assign(patch, { remind_at: remind.remind_at, remind_lead: remind.remind_lead ?? 60, reminded_at: null });
       const ok = await updateMemo(m.id, patch);
       if (ok && removed.length) await db.storage.from(BUCKET).remove(removed.map(a => a.path));
       if (ok) refresh();
@@ -487,6 +509,24 @@ function startEdit(m) {
   });
   card.querySelector('.edit-file').addEventListener('change', e => { added.push(...e.target.files); e.target.value = ''; drawAtts(); });
   card.addEventListener('click', e => {
+    if (e.target.closest('.edit-remind-btn')) {
+      const row = card.querySelector('.remind-row');
+      const opening = row.classList.contains('hidden');
+      row.classList.toggle('hidden', !opening);
+      e.target.closest('.edit-remind-btn').classList.toggle('on', opening);
+      if (opening && !row.querySelector('.remind-at').value) {
+        const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0);
+        row.querySelector('.remind-at').value = toLocalInput(d);
+      }
+      return;
+    }
+    if (e.target.closest('.remind-clear')) {
+      const row = card.querySelector('.remind-row');
+      row.querySelector('.remind-at').value = '';
+      row.classList.add('hidden');
+      card.querySelector('.edit-remind-btn').classList.remove('on');
+      return;
+    }
     const rm = e.target.closest('.att-remove');
     if (rm) { attachments.splice(+rm.dataset.idx, 1); drawAtts(); return; }
     const b = e.target.closest('[data-edit]');
@@ -601,6 +641,7 @@ function wireUi() {
     switch (act.dataset.act) {
       case 'edit':    startEdit(m); break;
       case 'pin':     if (await updateMemo(m.id, { pinned: !m.pinned })) loadMemos(true); break;
+      case 'unremind': if (await updateMemo(m.id, { remind_at: null, reminded_at: null })) { loadMemos(true); toast('Reminder removed'); } break;
       case 'archive': if (await updateMemo(m.id, { archived: true, pinned: false })) { refresh(); toast('Archived'); } break;
       case 'restore': if (await updateMemo(m.id, { archived: false })) { refresh(); toast('Restored'); } break;
       case 'copy':    try { await navigator.clipboard.writeText(m.content); toast('Copied'); } catch { toast('Copy failed', true); } break;
@@ -656,6 +697,7 @@ function showApp(user) {
 document.addEventListener('DOMContentLoaded', () => {
   wireUi();
   renderComposeDate();
+  wireReminders();
   wireRecap();
   wireCategories();
   db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));

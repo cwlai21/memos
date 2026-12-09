@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="style.css?v=202612091546" />
+  <link rel="stylesheet" href="style.css?v=202612091553" />
 </head>
 <body>
   <!-- Login -->
@@ -58,6 +58,7 @@
       <form id="composer" class="composer card">
         <textarea id="compose-text" rows="3" placeholder="Any thoughts…  (#tag, Markdown, - [ ] tasks)"></textarea>
         <div id="compose-attachments" class="attach-preview"></div>
+        <div id="compose-remind" class="remind-row hidden"></div>
         <div class="composer-bar">
           <label class="icon-btn" title="Attach image or file">
             📎<input id="compose-file" type="file" multiple hidden />
@@ -66,6 +67,7 @@
             <button type="button" id="compose-date-btn" class="icon-btn" title="Set date (backdate this memo)">📅</button>
             <input id="compose-date" type="datetime-local" tabindex="-1" aria-label="Memo date" />
           </span>
+          <button type="button" id="compose-remind-btn" class="icon-btn" title="Remind me (email)">⏰</button>
           <span id="compose-date-chip" class="chip date-chip hidden"></span>
           <span id="compose-cat" class="compose-cat"></span>
           <span class="hint">⌘/Ctrl + Enter</span>
@@ -137,10 +139,11 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
-  <script src="config.js?v=202612091546"></script>
-  <script src="common.js?v=202612091546"></script>
-  <script src="app.js?v=202612091546"></script>
-  <script src="categories.js?v=202612091546"></script>
-  <script src="recap.js?v=202612091546"></script>
+  <script src="config.js?v=202612091553"></script>
+  <script src="common.js?v=202612091553"></script>
+  <script src="app.js?v=202612091553"></script>
+  <script src="categories.js?v=202612091553"></script>
+  <script src="reminders.js?v=202612091553"></script>
+  <script src="recap.js?v=202612091553"></script>
 </body>
 </html>

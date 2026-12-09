@@ -25,10 +25,13 @@ create policy "own memos" on memos
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
--- Keep updated_at current on edits.
+-- Keep updated_at current on edits (content/attachments only, so pinning,
+-- archiving or a reminder being sent doesn't show the memo as "edited").
 create or replace function memos_touch() returns trigger language plpgsql as $$
 begin
-  new.updated_at := now();
+  if (new.content, new.attachments) is distinct from (old.content, old.attachments) then
+    new.updated_at := now();
+  end if;
   return new;
 end $$;
 
@@ -77,3 +80,13 @@ as $$
 $$;
 
 grant execute on function get_shared_recap(uuid) to anon, authenticated;
+
+-- ---------------------------------------------------------------
+-- Reminders (added later; safe to re-run this whole file).
+-- remind_at: when the reminder is for; remind_lead: minutes before it to
+-- email you; reminded_at: set by the reminder job once the email is sent.
+-- ---------------------------------------------------------------
+alter table memos add column if not exists remind_at   timestamptz;
+alter table memos add column if not exists remind_lead integer not null default 60;
+alter table memos add column if not exists reminded_at timestamptz;
+create index if not exists memos_remind_idx on memos (user_id, remind_at) where remind_at is not null and reminded_at is null;

@@ -1,0 +1,42 @@
+name: Reminder emails
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'      # every 15 min (GitHub may start runs 5–30 min late)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write                # keepalive step
+
+concurrency:
+  group: reminders              # never two runs at once (avoids double emails)
+  cancel-in-progress: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Taipei
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - run: npm ci
+        working-directory: scripts
+      - run: node reminders.js
+        working-directory: scripts
+        env:
+          MEMOS_EMAIL: ${{ secrets.MEMOS_EMAIL || secrets.MEMO_EMAIL }}
+          MEMOS_PASSWORD: ${{ secrets.MEMOS_PASSWORD }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECAP_TO: ${{ secrets.RECAP_TO }}
+      - name: Keepalive
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/reminders.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

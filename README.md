@@ -4,6 +4,8 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
 (same project as the habit tracker). No server to run.
 
 ## Features
+- **Reminders**: ⏰ on a memo sets a future time; emailed at the time / 15 min / 1 h / 1 day before
+  (`.github/workflows/reminders.yml`, every 15 min — GitHub may run it 5–30 min late). Upcoming ones sit at the top of Home.
 - **Week view**: Home shows the current week grouped by day (‹ › to change week, ＋ on a day to add a memo there);
   filters and search show all matches grouped by date
 - Markdown memos with `#tags` (Chinese tags work), clickable tag filter + counts

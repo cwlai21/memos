@@ -424,3 +424,27 @@ button { cursor: pointer; }
   /* Day header stays visible while scrolling that day's memos. */
   .day-head { position: sticky; top: 57px; z-index: 3; background: var(--bg); padding: 6px 2px; margin: 0 -2px; }
 }
+
+/* ---- Reminders ---- */
+.icon-btn.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.remind-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; margin-top: 6px;
+  border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, var(--card)); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.remind-label { font-size: 13px; font-weight: 600; color: var(--accent); }
+.remind-row input, .remind-row select {
+  border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 4px 8px; font-size: 13px; min-width: 0;
+}
+.remind-row .remind-clear { margin-left: auto; width: 28px; height: 28px; min-width: 28px; }
+.remind-pill {
+  font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap;
+  background: color-mix(in srgb, #f59e0b 18%, transparent); color: #d97706;
+}
+.remind-pill.past { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.remind-pill.sent { background: var(--hover); color: var(--muted); font-weight: 500; }
+.upcoming-day .day-head span:first-child { color: #d97706; }
+@media (prefers-color-scheme: dark) { .remind-pill:not(.past):not(.sent), .upcoming-day .day-head span:first-child { color: #fbbf24; } }
+.remind-line { margin: 2px 0 4px; }
+@media (max-width: 760px) {
+  .remind-row input[type=datetime-local] { flex: 1 1 180px; }
+}
