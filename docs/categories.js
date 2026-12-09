@@ -62,9 +62,11 @@ const catClass = cat => (cat ? 'has-cat' : '');
 const catStyle = cat => (cat ? `style="--cat: var(--cat-${cat.color})"` : '');
 const catBadge = cat => (cat ? `<span class="cat-badge">${escapeHtml(cat.icon || '•')} ${escapeHtml(cat.name)}</span>` : '');
 
-// Tint #tags inside rendered memos with their category's color.
+// Tint #tags inside rendered memos: inside a categorized memo every tag takes
+// the memo's color; elsewhere a tag takes its own category's color.
 function decorateTags(root, cats = state.cats) {
   root.querySelectorAll('.tag').forEach(el => {
+    if (el.closest('.memo.has-cat')) return;   // inherits --cat from the card
     const cat = categoryForTag(el.dataset.tag, cats);
     if (cat) el.style.setProperty('--cat', `var(--cat-${cat.color})`);
   });
@@ -85,8 +87,8 @@ function renderCategories(rows) {
         return `<li style="--cat: var(--cat-${c.color})">
         <button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}">
           <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button>
-        ${tags.length ? `<ul class="sub-tags">${tags.map(t => `<li><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
-          <span>#${escapeHtml(t)}</span><span class="count">${tagCounts[t] || 0}</span></button></li>`).join('')}</ul>` : ''}
+        ${tags.length ? `<ul class="sub-tags">${tags.map(t => `<li><button class="tag-btn sub-tag ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
+          <span class="sub-chip">#${escapeHtml(t)}</span><span class="count">${tagCounts[t] || 0}</span></button></li>`).join('')}</ul>` : ''}
       </li>`;
       }).join('')
     : `<li class="muted small">Group tags into colored categories${state.allTags.length

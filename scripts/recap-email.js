@@ -46,9 +46,9 @@ const tint = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.s
 const unescapeHtml = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 
 // Email clients ignore CSS variables, so color #tags inline.
-function colorTags(html, cats) {
+function colorTags(html, cats, memoCat) {
   return html.replace(/<span class="tag" data-tag="([^"]*)">/g, (m, tag) => {
-    const cat = categoryForTag(unescapeHtml(tag), cats);
+    const cat = memoCat || categoryForTag(unescapeHtml(tag), cats);
     return cat ? `<span class="tag" style="background:${tint(catHex(cat), 0.14)};color:${catHex(cat)}">` : m;
   });
 }
@@ -71,7 +71,7 @@ function buildEmail(memos, start, end, urls, cats = []) {
     return `
     <div style="background:#fff;border:1px solid #e7e5e4;${edge}border-radius:12px;padding:12px 16px;margin:0 0 10px">
       <div style="font-size:12px;color:#71717a;margin-bottom:4px">${badge}${new Date(m.created_at).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-      <div class="md">${colorTags(renderMemoBody(m.content, cat), cats)}</div>
+      <div class="md">${colorTags(renderMemoBody(m.content, cat), cats, cat)}</div>
       ${m.attachments.length ? `<div>${m.attachments.map(a => {
         const u = urls[a.path];
         if (!u) return '';

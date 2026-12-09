@@ -283,7 +283,7 @@ button { cursor: pointer; }
 .memo.has-cat { background: linear-gradient(90deg, color-mix(in srgb, var(--cat) 6%, var(--card)), var(--card) 40%); }
 .memo.has-cat.pinned { border-color: var(--cat); }
 .cat-badge { color: var(--cat); font-weight: 600; white-space: nowrap; }
-.tag[style*="--cat"] { background: color-mix(in srgb, var(--cat) 16%, transparent); color: var(--cat); }
+.tag[style*="--cat"], .memo.has-cat .tag { background: color-mix(in srgb, var(--cat) 16%, transparent); color: var(--cat); }
 .chip[style*="--cat"] { background: color-mix(in srgb, var(--cat) 16%, transparent); color: var(--cat); }
 .compose-cat { font-size: 13px; }
 .side-title-row { display: flex; justify-content: space-between; align-items: center; }
@@ -337,3 +337,11 @@ button { cursor: pointer; }
 }
 .sug-line { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; }
 .cat-dialog h2:focus { outline: none; }
+
+.sub-tags .sub-tag { padding: 3px 10px 3px 4px; }
+.sub-chip {
+  background: color-mix(in srgb, var(--cat) 16%, transparent); color: var(--cat);
+  padding: 0 7px; border-radius: 6px; font-size: 13px; line-height: 22px;
+}
+.sub-tags .sub-tag.active { background: color-mix(in srgb, var(--cat) 10%, transparent); }
+.sub-tags .sub-tag.active .sub-chip { background: var(--cat); color: var(--card); }
