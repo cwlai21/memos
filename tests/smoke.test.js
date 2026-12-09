@@ -71,7 +71,8 @@ async function open(url, fake = DATA, viewport = { width: 1100, height: 900 }) {
   await page.evaluateOnNewDocument((fakeData, now) => {
     window.__FAKE = fakeData;
     const RealDate = Date;
-    const offset = now - RealDate.now();
+    let offset = now - RealDate.now();
+    window.__advance = ms => { offset += ms; };   // move the page's clock forward
     // Freeze "today" so week/day headers are deterministic.
     // eslint-disable-next-line no-global-assign
     Date = class extends RealDate {
@@ -136,6 +137,41 @@ test('categories changed on another device show up (live user, not the cached se
   const { page, errors } = await open('index.html', data);
   await page.waitForFunction(() => document.querySelector('.memo[data-id="9"] .cat-badge'));
   assert.equal(await page.$eval('.memo[data-id="9"] .cat-badge', el => el.textContent.trim()), '💡 SideProject');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test('returning to the app after 30s+ picks up memos and categories from another device', { skip }, async () => {
+  const { page, errors } = await open('index.html');
+  await page.waitForSelector('.day[data-day="2026-12-09"]');
+  const setHidden = h => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, h);
+
+  // Short trip away (< 30s): no reload.
+  await setHidden(true);
+  await page.evaluate(() => window.__advance(10_000));
+  await page.evaluate(() => window.__FAKE.memos.push({ id: 20, content: 'early bird', tags: [], created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(), attachments: [], archived: false, pinned: false, remind_at: null, remind_lead: 60, reminded_at: null }));
+  await setHidden(false);
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(await page.$('.memo[data-id="20"]'), null, 'no reload after a short switch');
+
+  // Long trip away: the other device adds a memo and a category meanwhile.
+  await setHidden(true);
+  await page.evaluate(() => {
+    window.__advance(60_000);
+    window.__FAKE.memos.push({ id: 21, content: '#SideProject #memos\nWritten on the Mac', tags: ['SideProject', 'memos'],
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(), attachments: [], archived: false, pinned: false,
+      remind_at: null, remind_lead: 60, reminded_at: null });
+    window.__FAKE.serverCategories = [...window.__FAKE.categories, { id: 'side', name: 'SideProject', icon: '💡', color: 'purple', tags: [] }];
+  });
+  await setHidden(false);
+  await page.waitForSelector('.memo[data-id="21"] .cat-badge', { timeout: 5000 });
+  assert.equal(await page.$eval('.memo[data-id="21"] .cat-badge', el => el.textContent.trim()), '💡 SideProject');
+  assert.ok(await page.$('.memo[data-id="20"]'), 'earlier memo appears too');
+  assert.ok(await page.$('#cat-list [data-cat="side"]'), 'new category in the sidebar');
   assert.deepEqual(errors, []);
   await page.close();
 });
