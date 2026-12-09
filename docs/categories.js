@@ -2,6 +2,17 @@
 // Uses globals from common.js and app.js (db, state, $, toast, setFilter, ...).
 
 const ICON_PRESETS = ['🎾', '📚', '💼', '💡', '🏃', '🍳', '✈️', '🎵', '💰', '❤️', '🏠', '📝', '🎯', '🧘', '🛒', '📷'];
+// Icon guesses for "Create from my tags" (matched against the lower-cased tag).
+const ICON_GUESSES = [
+  [/tennis|網球/, '🎾'], [/nba|basketball|籃球/, '🏀'], [/football|soccer|足球/, '⚽'], [/baseball|棒球/, '⚾'],
+  [/badminton|羽球|羽毛球/, '🏸'], [/run|跑步|gym|fitness|workout|健身|運動|sport/, '🏃'], [/read|book|讀書|閱讀|書/, '📚'],
+  [/work|job|工作|office/, '💼'], [/idea|想法|靈感/, '💡'], [/food|cook|recipe|食|煮|餐/, '🍳'], [/travel|trip|旅/, '✈️'],
+  [/music|song|音樂/, '🎵'], [/money|finance|invest|錢|理財|投資/, '💰'], [/health|醫|健康/, '❤️'], [/home|家/, '🏠'],
+  [/shop|buy|購物|買/, '🛒'], [/photo|照片|攝影/, '📷'], [/movie|film|電影/, '🎬'], [/game|遊戲/, '🎮'],
+  [/study|learn|學|english|日文|japanese|french|language/, '🎓'], [/todo|task|待辦/, '✅'], [/misc|other|雜|其他/, '📝'],
+];
+const guessIcon = tag => (ICON_GUESSES.find(([re]) => re.test(tag.toLowerCase())) || [null, '🏷️'])[1];
+
 let catStatRows = [];   // last stats rows, for per-category counts
 let catDraft = [];      // working copy while the dialog is open
 let lastTagInput = null;
@@ -28,7 +39,8 @@ function renderCategories(rows) {
   $('cat-list').innerHTML = state.cats.length
     ? state.cats.map(c => `<li><button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}" style="--cat: var(--cat-${c.color})">
         <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button></li>`).join('')
-    : '<li class="muted small">Group tags into colored categories</li>';
+    : `<li class="muted small">Group tags into colored categories${state.allTags.length
+        ? ` <button id="cat-autocreate" class="link-btn small accent-text">✨ Create from my tags</button>` : ''}</li>`;
 }
 
 function updateComposeCategory() {
@@ -93,6 +105,17 @@ function wireCategories() {
   $('cat-rows').addEventListener('mousedown', e => { if (e.target.closest('[data-icon]')) e.preventDefault(); });
   $('cat-manage').addEventListener('click', openCatDialog);
   $('cat-list').addEventListener('click', e => {
+    if (e.target.id === 'cat-autocreate') {
+      // One category per tag, then open the editor so names/colors can be adjusted before saving.
+      const colors = Object.keys(CAT_COLORS);
+      catDraft = state.allTags.map((t, i) => ({
+        id: crypto.randomUUID(), name: t, icon: guessIcon(t), color: colors[i % colors.length], tags: [t],
+      }));
+      renderCatRows();
+      closeSidebar();
+      $('cat-dialog').showModal();
+      return;
+    }
     const b = e.target.closest('[data-cat]');
     if (b) setFilter({ cat: state.cat === b.dataset.cat ? null : b.dataset.cat, tag: null });
   });

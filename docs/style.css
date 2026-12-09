@@ -320,3 +320,4 @@ button { cursor: pointer; }
 .cat-row:has(.cat-icon-in:focus) .icon-picks { display: flex; }
 .icon-picks button { border: none; background: none; font-size: 20px; padding: 2px 4px; border-radius: 6px; }
 .icon-picks button:hover { background: var(--hover); }
+.accent-text { color: var(--accent); display: block; margin-top: 4px; }
