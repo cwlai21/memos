@@ -45,7 +45,7 @@ function renderMarkdown(text) {
 function renderMemoBody(content, cat) {
   let html = renderMarkdown(content);
   if (!cat) return html;
-  const own = cat.tags.filter(t => !(cat.learned || []).includes(t)).map(t => t.toLowerCase());
+  const own = [nameTag(cat), ...cat.tags.filter(t => !(cat.learned || []).includes(t)).map(t => t.toLowerCase())];
   html = html.replace(/^(<p>)<span class="tag" data-tag="([^"]*)"[^>]*>[^<]*<\/span>(?:\s|<br\s*\/?>)*/, (m, p, tag) => {
     const t = tag.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
     return own.includes(t.toLowerCase()) ? p : m;
@@ -93,9 +93,13 @@ const CAT_COLORS = {   // key: [light, dark]
   gray:   ['#57534e', '#a8a29e'],
 };
 
+// A category's name always counts as one of its tags (spaces ignored), so
+// "#TCE" belongs to a category named "TCE" without listing it under Tags.
+const nameTag = c => String(c.name || '').replace(/\s+/g, '').toLowerCase();
+
 function categoryForTag(tag, cats) {
   const t = String(tag).toLowerCase();
-  return (cats || []).find(c => c.tags.some(x => x.toLowerCase() === t)) || null;
+  return (cats || []).find(c => nameTag(c) === t || c.tags.some(x => x.toLowerCase() === t)) || null;
 }
 
 // Tags are in the order they appear in the memo, so the first category tag wins.

@@ -83,7 +83,7 @@ function renderCategories(rows) {
   $('cat-list').innerHTML = state.cats.length
     ? state.cats.map(c => {
         // The tag named like the category is the category itself, so only list its sub-tags.
-        const tags = state.allTags.filter(t => categoryForTag(t, state.cats) === c && t.toLowerCase() !== c.name.toLowerCase());
+        const tags = state.allTags.filter(t => categoryForTag(t, state.cats) === c && t.toLowerCase() !== nameTag(c));
         return `<li style="--cat: var(--cat-${c.color})">
         <button class="tag-btn cat-btn ${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}">
           <span><span class="cat-icon">${escapeHtml(c.icon || '•')}</span>${escapeHtml(c.name)}</span><span class="count">${counts[c.id] || 0}</span></button>
@@ -129,7 +129,7 @@ function renderCatRows() {
         <button type="button" class="swatch ${c.color === k ? 'on' : ''}" data-color="${k}" style="--sw: var(--cat-${k})" aria-label="${k}"></button>`).join('')}
       </div>
       <div class="icon-picks">${ICON_PRESETS.map(ic => `<button type="button" data-icon="${ic}">${ic}</button>`).join('')}</div>
-      <input class="cat-tags-in" value="${escapeHtml(c.tags.join(' '))}" placeholder="Tags, e.g. tennis 網球" aria-label="Tags" />
+      <input class="cat-tags-in" value="${escapeHtml(c.tags.join(' '))}" placeholder="Other tags (optional; #${escapeHtml(c.name.replace(/\s+/g, '') || 'name')} already counts)" aria-label="Tags" />
       ${learnedHint(c)}
     </div>`).join('') : '<p class="muted small">No categories yet.</p>';
 }
