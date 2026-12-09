@@ -12,7 +12,7 @@ const nodemailer = require('nodemailer');
 
 globalThis.marked = marked;
 globalThis.DOMPurify = { sanitize: html => html };   // your own content, to your own inbox
-const { escapeHtml, renderMarkdown, computeRecap, localDateStr, WEEKDAYS, CAT_COLORS, categoryFor, categoryForTag } = require('../docs/common.js');
+const { escapeHtml, renderMarkdown, computeRecap, localDateStr, WEEKDAYS, CAT_COLORS, categoryFor, categoryForTag, expandCategories } = require('../docs/common.js');
 
 const env = (k, d) => process.env[k] || d;
 const APP_URL = env('APP_URL', 'https://cwlai21.github.io/memos/');
@@ -170,7 +170,15 @@ async function main() {
     for (const d of data) if (d.signedUrl) urls[d.path] = d.signedUrl;
   }
 
-  const cats = auth.user.user_metadata?.categories || [];
+  // Learn "#category #tag" pairs from every memo, as the app does.
+  const tagRows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error: e } = await db.from('memos').select('tags').eq('archived', false).range(from, from + 999);
+    if (e) throw e;
+    tagRows.push(...data);
+    if (data.length < 1000) break;
+  }
+  const cats = expandCategories(auth.user.user_metadata?.categories || [], tagRows);
   const mail = buildEmail(memos, start, end, urls, cats);
   if (env('RECAP_DRY_RUN') === 'true') {
     fs.writeFileSync('recap-preview.html', mail.html);

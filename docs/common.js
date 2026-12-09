@@ -64,7 +64,9 @@ function plainText(text) {
 
 // ---- Categories ----
 // Stored in the user's auth metadata as [{ id, name, icon, color, tags: [] }].
-// A memo belongs to the first category (in list order) sharing one of its tags.
+// Memos are written "#category #tag": a memo belongs to the category of its
+// first category tag, and tags written alongside a category tag are learned
+// into that category (see expandCategories).
 const CAT_COLORS = {   // key: [light, dark]
   green:  ['#16a34a', '#4ade80'],
   blue:   ['#2563eb', '#60a5fa'],
@@ -82,9 +84,38 @@ function categoryForTag(tag, cats) {
   return (cats || []).find(c => c.tags.some(x => x.toLowerCase() === t)) || null;
 }
 
+// Tags are in the order they appear in the memo, so the first category tag wins.
 function categoryFor(tags, cats) {
-  const low = new Set((tags || []).map(t => t.toLowerCase()));
-  return (cats || []).find(c => c.tags.some(x => low.has(x.toLowerCase()))) || null;
+  for (const t of tags || []) {
+    const c = categoryForTag(t, cats);
+    if (c) return c;
+  }
+  return null;
+}
+
+// Add learned tags: any tag that appears in a memo together with a category's
+// own tag joins that category (the category it co-occurs with most, ties going
+// to list order). Returns new objects; `learned` lists the added tags.
+function expandCategories(cats, rows) {
+  cats = cats || [];
+  const votes = {};   // lower tag -> { catId: count }
+  const spelling = {};
+  for (const r of rows || []) {
+    const cat = categoryFor(r.tags, cats);
+    if (!cat) continue;
+    for (const t of r.tags) {
+      if (categoryForTag(t, cats)) continue;
+      const k = t.toLowerCase();
+      spelling[k] = spelling[k] || t;
+      (votes[k] = votes[k] || {})[cat.id] = (votes[k][cat.id] || 0) + 1;
+    }
+  }
+  const learned = {};
+  for (const [k, v] of Object.entries(votes)) {
+    const best = cats.reduce((b, c) => ((v[c.id] || 0) > (v[b?.id] || 0) ? c : b), null);
+    if (best) (learned[best.id] = learned[best.id] || []).push(spelling[k]);
+  }
+  return cats.map(c => ({ ...c, tags: [...c.tags, ...(learned[c.id] || [])], learned: learned[c.id] || [] }));
 }
 
 function parseTagList(text) {
@@ -158,5 +189,5 @@ function computeRecap(memos, cats = []) {
 
 if (typeof module !== 'undefined') {
   module.exports = { escapeHtml, localDateStr, extractTags, renderMarkdown, countTasks, plainText, periodRange, computeRecap, WEEKDAYS,
-    CAT_COLORS, categoryFor, categoryForTag };
+    CAT_COLORS, categoryFor, categoryForTag, expandCategories };
 }

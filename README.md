@@ -13,6 +13,8 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
 - Light/dark mode, phone layout, "Add to Home Screen" icon
 - Export all memos as JSON
 - **Categories**: group tags into categories with an icon + color (sidebar → Categories → Manage).
+  Write memos as `#category #tag`: tags written next to a category tag join that category automatically,
+  and the first category tag in a memo decides its color.
   Memos get a colored edge, icon badge and tinted tags; filter by category. Stored in your Supabase
   auth user metadata (no table needed); also used in Recap, shared links and the recap email.
 - **Recap** view (Week / Month / Year): stats, top tags, busiest weekdays, photos, "on this day"

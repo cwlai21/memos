@@ -311,7 +311,7 @@ async function createShareLink() {
     const stats = { ...state.recapStats, tags: names ? state.recapStats.tags.slice(0, 10) : [], categories: names ? state.recapStats.categories : [] };
     // Only the categories the shared memos use, so their colors/icons render on the public page.
     const cats = state.cats.filter(c => picked.some(m => categoryFor(m.tags, state.cats) === c))
-      .map(({ id, name, icon, color, tags }) => ({ id, name, icon, color, tags }));
+      .map(({ id, name, icon, color, tags }) => ({ id, name, icon, color, tags }));   // tags include learned ones
     const data = {
       kind: state.recapKind,
       label: $('recap-label').textContent,

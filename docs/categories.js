@@ -33,10 +33,15 @@ function assignControls(tag) {
   </span>`;
 }
 
+function applyCats() {
+  state.cats = expandCategories(state.catDefs, state.tagRows);
+}
+
 async function saveCatList(cats, msg) {
   const { data, error } = await db.auth.updateUser({ data: { categories: cats } });
   if (error) { toast(error.message, true); return false; }
-  state.cats = data.user.user_metadata.categories || [];
+  state.catDefs = data.user.user_metadata.categories || [];
+  applyCats();
   if (state.cat && !state.cats.some(c => c.id === state.cat)) state.cat = null;
   refresh();
   if (msg) toast(msg);
@@ -44,9 +49,9 @@ async function saveCatList(cats, msg) {
 }
 
 function assignTag(tag, catId) {
-  const cat = state.cats.find(c => c.id === catId);
+  const cat = state.catDefs.find(c => c.id === catId);
   if (!cat) return;
-  saveCatList(state.cats.map(c => (c.id === catId ? { ...c, tags: [...c.tags, tag] } : c)), `#${tag} → ${cat.icon || ''} ${cat.name}`);
+  saveCatList(state.catDefs.map(c => (c.id === catId ? { ...c, tags: [...c.tags, tag] } : c)), `#${tag} → ${cat.icon || ''} ${cat.name}`);
 }
 
 let catStatRows = [];   // last stats rows, for per-category counts
@@ -98,7 +103,8 @@ function updateComposeCategory() {
 
 // ---- Manage dialog ----
 function renderCatRows() {
-  const used = new Set(catDraft.flatMap(c => c.tags.map(t => t.toLowerCase())));
+  const used = new Set([...catDraft, ...state.cats.map(c => ({ tags: c.learned || [] }))]
+    .flatMap(c => c.tags.map(t => t.toLowerCase())));
   const free = state.allTags.filter(t => !used.has(t.toLowerCase()));
   const suggested = free.map(t => [t, suggestCategory(t, catDraft)]).filter(([, c]) => c);
   const rest = free.filter(t => !suggested.some(([s]) => s === t));
@@ -121,11 +127,18 @@ function renderCatRows() {
       </div>
       <div class="icon-picks">${ICON_PRESETS.map(ic => `<button type="button" data-icon="${ic}">${ic}</button>`).join('')}</div>
       <input class="cat-tags-in" value="${escapeHtml(c.tags.join(' '))}" placeholder="Tags, e.g. tennis 網球" aria-label="Tags" />
+      ${learnedHint(c)}
     </div>`).join('') : '<p class="muted small">No categories yet.</p>';
 }
 
+function learnedHint(c) {
+  const learned = state.cats.find(x => x.id === c.id)?.learned || [];
+  return learned.length
+    ? `<div class="muted small">Also from your memos: ${learned.map(t => `#${escapeHtml(t)}`).join(' ')}</div>` : '';
+}
+
 function openCatDialog() {
-  catDraft = state.cats.map(c => ({ ...c, tags: [...c.tags] }));
+  catDraft = state.catDefs.map(c => ({ ...c, tags: [...c.tags] }));
   renderCatRows();
   closeSidebar();
   $('cat-dialog').showModal();
@@ -133,7 +146,7 @@ function openCatDialog() {
 
 async function saveCategories() {
   const cats = catDraft
-    .map(c => ({ ...c, name: c.name.trim(), icon: c.icon.trim(), tags: parseTagList(c.tags.join(' ')) }))
+    .map(({ id, name, icon, color, tags }) => ({ id, name: name.trim(), icon: icon.trim(), color, tags: parseTagList(tags.join(' ')) }))
     .filter(c => c.name);
   const btn = $('cat-save');
   btn.disabled = true;

@@ -11,7 +11,9 @@ const state = {
   view:      'home',     // 'home' | 'archived'
   tag:       null,       // active tag filter
   cat:       null,       // active category filter (category id)
-  cats:      [],         // categories from user metadata
+  catDefs:   [],         // categories as saved in user metadata
+  cats:      [],         // catDefs plus tags learned from memos (used for display/filtering)
+  tagRows:   [],         // tags of every non-archived memo, for learning
   allTags:   [],         // every tag in use, for category matching/suggestions
   date:      null,       // active day filter, 'YYYY-MM-DD'
   search:    '',
@@ -140,6 +142,8 @@ async function loadStats() {
     rows.push(...data);
     if (data.length < 1000) break;
   }
+  state.tagRows = rows;
+  applyCats();
   renderTags(rows);
   renderCategories(rows);
   renderHeatmap(rows);
@@ -477,7 +481,8 @@ function wireUi() {
 function showApp(user) {
   const changed = state.user?.id !== user?.id;
   state.user = user;
-  state.cats = user?.user_metadata?.categories || [];
+  state.catDefs = user?.user_metadata?.categories || [];
+  applyCats();
   if (user) { renderCategories(); updateComposeCategory(); }
   $('login-view').classList.toggle('hidden', !!user);
   $('app-view').classList.toggle('hidden', !user);
