@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: scripts/package-lock.json
       - run: npm ci
@@ -32,7 +32,7 @@ jobs:
         working-directory: scripts
         env:
           RECAP_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
-          MEMOS_EMAIL: ${{ secrets.MEMOS_EMAIL }}
+          MEMOS_EMAIL: ${{ secrets.MEMOS_EMAIL || secrets.MEMO_EMAIL }}
           MEMOS_PASSWORD: ${{ secrets.MEMOS_PASSWORD }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
