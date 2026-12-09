@@ -111,7 +111,10 @@ test('week view: day groups, categories, hidden category tag, upcoming, pinned',
     unsorted: [...document.querySelectorAll('#tag-list .tag-btn')].map(b => b.dataset.tag),
     sections: [...document.querySelectorAll('.memo-list > section .day-head span:first-child')].map(s => s.textContent.trim()),
     reminder: document.querySelector('.memo[data-id="5"] .remind-pill')?.textContent.trim(),
+    // Cards inside a day group show only the time (the header has the date).
+    dayTimes: [...document.querySelectorAll('.day[data-day] .memo-head time')].map(t => t.textContent.trim()),
   }));
+  for (const t of info.dayTimes) assert.match(t, /^\d\d:\d\d$/, `day card shows "${t}" instead of just the time`);
   assert.match(info.week, /This week Dec 7 – Dec 13, 2026/);
   assert.deepEqual(info.days, ['2026-12-09', '2026-12-08', '2026-12-07'], 'today back to Monday, no future days');
   assert.match(info.todayHead, /Today/);

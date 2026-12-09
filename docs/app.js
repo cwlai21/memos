@@ -327,7 +327,7 @@ function daySection(key, memos, { addable = false } = {}) {
     ${memos.length ? `<span class="day-count">${memos.length}</span>` : ''}
     ${addable && state.view === 'home' ? `<button class="day-add" data-add-day="${key}" aria-label="Add a memo on ${key}">＋</button>` : ''}</div>`;
   return `<section class="day ${memos.length ? '' : 'empty-day'}" data-day="${key}">${head}
-    ${memos.length ? `<div class="day-memos">${memos.map(memoHtml).join('')}</div>` : ''}</section>`;
+    ${memos.length ? `<div class="day-memos">${memos.map(m => memoHtml(m)).join('')}</div>` : ''}</section>`;
 }
 
 function byDay(memos) {
