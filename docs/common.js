@@ -53,6 +53,18 @@ function renderMemoBody(content, cat) {
   return html.replace(/^<p>\s*<\/p>\s*/, '');
 }
 
+// Flip the nth "- [ ]" task marker in the raw content (outside fenced code).
+function toggleTask(text, n) {
+  let count = 0;
+  return text.split(FENCE_RE).map((part, i) => {
+    if (i % 2) return part;
+    return part.replace(TASK_RE, (m, pre, mark) => {
+      if (count++ !== n) return m;
+      return `${pre}[${mark === ' ' ? 'x' : ' '}]`;
+    });
+  }).join('');
+}
+
 // Count "- [ ]" / "- [x]" tasks outside fenced code.
 function countTasks(text) {
   let open = 0, done = 0;
@@ -207,5 +219,5 @@ function computeRecap(memos, cats = []) {
 
 if (typeof module !== 'undefined') {
   module.exports = { escapeHtml, localDateStr, extractTags, renderMarkdown, countTasks, plainText, periodRange, computeRecap, WEEKDAYS,
-    CAT_COLORS, categoryFor, categoryForTag, expandCategories, renderMemoBody };
+    CAT_COLORS, categoryFor, categoryForTag, expandCategories, renderMemoBody, toggleTask, parseTagList, mapOutsideCode };
 }

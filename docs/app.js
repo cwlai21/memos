@@ -47,18 +47,6 @@ function relativeTime(iso) {
   return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-// Flip the nth "- [ ]" task marker in the raw content (outside fenced code).
-function toggleTask(text, n) {
-  let count = 0;
-  return text.split(FENCE_RE).map((part, i) => {
-    if (i % 2) return part;
-    return part.replace(TASK_RE, (m, pre, mark) => {
-      if (count++ !== n) return m;
-      return `${pre}[${mark === ' ' ? 'x' : ' '}]`;
-    });
-  }).join('');
-}
-
 // <input type="datetime-local"> wants local "YYYY-MM-DDTHH:MM".
 function toLocalInput(d) {
   return `${localDateStr(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;

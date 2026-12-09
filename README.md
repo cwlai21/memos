@@ -44,6 +44,12 @@ protected by row-level security: only the signed-in owner can read or write it.
    (also the global "Allow new users to sign up" toggle), so nobody else can create an account.
 4. GitHub repo → Settings → Pages → Deploy from branch `main`, folder `/docs`.
 
+## Tests
+- `npm test --prefix scripts` — unit tests (tags, categories, recap, emails, reminders), static checks
+  (asset stamps, RLS in setup.sql, no secret keys, no content in Action logs) and a headless-Chrome smoke test.
+- `scripts/install-hooks.sh` once per clone: the pre-commit hook then runs the tests and re-stamps assets.
+- GitHub runs the same suite on every push (Actions → Tests).
+
 ## Local preview
 `npx serve docs` (or `python3 -m http.server -d docs 8000`) and open the printed URL.
 

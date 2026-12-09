@@ -1,0 +1,26 @@
+#!/bin/sh
+# Pre-commit validation for Memos Lite (installed by scripts/install-hooks.sh).
+# Skip in an emergency with: git commit --no-verify
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+# 1. Re-stamp asset versions when site JS/CSS changes, so browsers never mix
+#    a new page with cached old scripts.
+if git diff --cached --name-only | grep -qE '^docs/.*\.(js|css)$'; then
+  scripts/bump-assets.sh >/dev/null
+  git add docs/index.html docs/share.html
+  echo "pre-commit: asset versions re-stamped"
+fi
+
+# 2. Dependencies for the tests.
+[ -d scripts/node_modules ] || (cd scripts && npm ci --silent)
+
+# 3. Tests: unit + static always; browser smoke test when Chrome is present.
+echo "pre-commit: running tests…"
+if ! (cd scripts && npm test --silent > /tmp/memos-lite-tests.log 2>&1); then
+  grep -E "^not ok|error:|expected|actual|# (pass|fail)" /tmp/memos-lite-tests.log | head -40
+  echo ""
+  echo "pre-commit: tests failed — commit aborted (full log: /tmp/memos-lite-tests.log)"
+  exit 1
+fi
+grep -E "^# (pass|fail|skipped)" /tmp/memos-lite-tests.log | tr '\n' ' '; echo ""

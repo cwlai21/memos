@@ -22,6 +22,14 @@ function supabaseConfig() {
   return { url: get('SUPABASE_URL'), key: get('SUPABASE_ANON_KEY') };
 }
 
+// Due once (reminder time - lead) has passed, unless it's already sent or stale.
+function isDue(m, now) {
+  if (!m.remind_at || m.reminded_at || m.archived) return false;
+  const at = new Date(m.remind_at);
+  if (now - at > STALE_MS) return false;
+  return at - (m.remind_lead || 0) * 60000 <= now;
+}
+
 function whenText(remindAt, now) {
   const mins = Math.round((remindAt - now) / 60000);
   if (mins <= 1 && mins >= -1) return 'now';
@@ -71,7 +79,7 @@ async function main() {
     .gte('remind_at', new Date(now - STALE_MS).toISOString())
     .lte('remind_at', new Date(+now + 2 * 86400e3).toISOString());
   if (error) throw error;
-  const due = rows.filter(m => new Date(m.remind_at) - (m.remind_lead || 0) * 60000 <= now);
+  const due = rows.filter(m => isDue(m, now));
   console.log(`${rows.length} pending reminder(s), ${due.length} due.`);
   if (!due.length) return;
 
@@ -89,5 +97,5 @@ async function main() {
   }
 }
 
-module.exports = { buildEmail, whenText };
+module.exports = { buildEmail, whenText, isDue };
 if (require.main === module) main().catch(e => { console.error(e.message || e); process.exit(1); });

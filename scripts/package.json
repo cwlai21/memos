@@ -2,11 +2,16 @@
   "name": "memos-lite-scripts",
   "private": true,
   "scripts": {
-    "recap": "node recap-email.js"
+    "recap": "node recap-email.js",
+    "test": "cd .. && TZ=Asia/Taipei node --test tests/*.test.js",
+    "test:fast": "cd .. && TZ=Asia/Taipei node --test tests/common.test.js tests/emails.test.js tests/static.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
     "marked": "^12.0.0",
     "nodemailer": "^6.9.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.0.0"
   }
 }
