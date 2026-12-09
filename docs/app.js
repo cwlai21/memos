@@ -21,6 +21,7 @@ const state = {
   hasMore:   false,
   pending:   [],         // Files queued in the composer
   composeDate: null,     // Date to backdate the next memo to (null = now)
+  week:      0,          // week view offset: 0 = this week, -1 = last week, ...
   urlCache:  {},         // storage path -> { url, exp }
   loadToken: 0,          // guards against out-of-order list responses
 };
@@ -146,8 +147,35 @@ function baseQuery(q) {
   return q;
 }
 
+// Home with no filters shows one week, grouped by day; anything else is a
+// paged list (also grouped by day).
+const isWeekMode = () => state.view === 'home' && !state.tag && !state.cat && !state.date && !state.search;
+
+async function loadWeek(token) {
+  const { start, end } = periodRange('week', state.week);
+  const [week, pinned] = await Promise.all([
+    fetchAll(() => db.from('memos').select('*').eq('archived', false)
+      .gte('created_at', start.toISOString()).lt('created_at', end.toISOString())
+      .order('created_at', { ascending: false })),
+    state.week === 0
+      ? db.from('memos').select('*').eq('archived', false).eq('pinned', true).order('created_at', { ascending: false }).then(r => r.data || [])
+      : [],
+  ]);
+  if (token !== state.loadToken) return;
+  const memos = [...pinned, ...week.filter(m => !pinned.some(p => p.id === m.id))];
+  await signUrls(memos.flatMap(m => m.attachments.map(a => a.path)));
+  if (token !== state.loadToken) return;
+  state.memos = memos;
+  state.hasMore = false;
+  renderList();
+}
+
 async function loadMemos(reset = true) {
   const token = ++state.loadToken;
+  if (isWeekMode()) {
+    try { await loadWeek(token); } catch (e) { toast(e.message || String(e), true); }
+    return;
+  }
   const offset = reset ? 0 : state.memos.length;
   let q = baseQuery(db.from('memos').select('*'));
   if (state.view === 'home') q = q.order('pinned', { ascending: false });
@@ -239,7 +267,7 @@ function renderFilterBar() {
   $('filter-bar').classList.toggle('hidden', !chips.length);
 }
 
-function memoHtml(m) {
+function memoHtml(m, withDate = false) {
   const archived = state.view === 'archived';
   const edited = new Date(m.updated_at) - new Date(m.created_at) > 60_000;
   const cat = categoryFor(m.tags, state.cats);
@@ -248,7 +276,7 @@ function memoHtml(m) {
     <header class="memo-head">
       ${catBadge(cat)}
       <time title="${new Date(m.created_at).toLocaleString()}${edited ? ' · edited ' + new Date(m.updated_at).toLocaleString() : ''}">
-        ${relativeTime(m.created_at)}${edited ? '<span class="edited"> · edited</span>' : ''}
+        ${withDate ? new Date(m.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric' }) + ' · ' : ''}${new Date(m.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}${edited ? '<span class="edited"> · edited</span>' : ''}
       </time>
       ${m.pinned && !archived ? '<span class="pin-badge">📌 Pinned</span>' : ''}
       <details class="menu">
@@ -273,7 +301,8 @@ function renderList() {
   renderFilterBar();
   $('composer').classList.toggle('hidden', state.view === 'archived');
   updateComposeCategory();
-  $('memo-list').innerHTML = state.memos.map(memoHtml).join('');
+  $('memo-list').innerHTML = isWeekMode() ? weekHtml() : groupedHtml(state.memos);
+  renderWeekBar();
   decorateTags($('memo-list'));
   $('memo-list').querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   $('memo-list').querySelectorAll('.memo-body').forEach(body => {
@@ -285,7 +314,83 @@ function renderList() {
   $('load-more').classList.toggle('hidden', !state.hasMore);
   const filtered = state.tag || state.cat || state.date || state.search;
   $('empty').textContent = filtered ? 'Nothing matches.' : state.view === 'archived' ? 'No archived memos.' : 'No memos yet.';
-  $('empty').classList.toggle('hidden', state.memos.length > 0);
+  $('empty').classList.toggle('hidden', state.memos.length > 0 || isWeekMode());
+}
+
+function dayLabel(key) {
+  const d = new Date(key + 'T00:00:00');
+  const today = localDateStr(new Date());
+  const y = new Date(); y.setDate(y.getDate() - 1);
+  const label = d.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric',
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+  return key === today ? `${label} · Today` : key === localDateStr(y) ? `${label} · Yesterday` : label;
+}
+
+function daySection(key, memos, { addable = false } = {}) {
+  const head = `<div class="day-head"><span>${dayLabel(key)}</span>
+    ${memos.length ? `<span class="day-count">${memos.length}</span>` : ''}
+    ${addable && state.view === 'home' ? `<button class="day-add" data-add-day="${key}" aria-label="Add a memo on ${key}">＋</button>` : ''}</div>`;
+  return `<section class="day ${memos.length ? '' : 'empty-day'}" data-day="${key}">${head}
+    ${memos.length ? `<div class="day-memos">${memos.map(memoHtml).join('')}</div>` : ''}</section>`;
+}
+
+function byDay(memos) {
+  const groups = new Map();
+  for (const m of memos) {
+    const k = localDateStr(new Date(m.created_at));
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(m);
+  }
+  return groups;
+}
+
+// Paged list (filters, archive): a section for each date that has memos.
+function groupedHtml(memos) {
+  const pinned = state.view === 'home' && !state.date ? memos.filter(m => m.pinned) : [];
+  const rest = memos.filter(m => !pinned.includes(m));
+  return (pinned.length ? `<section class="day pinned-day"><div class="day-head"><span>📌 Pinned</span></div><div class="day-memos">${pinned.map(m => memoHtml(m, true)).join('')}</div></section>` : '') +
+    [...byDay(rest)].map(([k, ms]) => daySection(k, ms, { addable: !!state.date })).join('');
+}
+
+// Week view: every day of the week up to today, newest first; empty days stay as slim rows.
+function weekHtml() {
+  const { start, end } = periodRange('week', state.week);
+  const pinned = state.week === 0 ? state.memos.filter(m => m.pinned) : [];
+  const groups = byDay(state.memos.filter(m => !pinned.includes(m)));
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  let html = pinned.length
+    ? `<section class="day pinned-day"><div class="day-head"><span>📌 Pinned</span></div><div class="day-memos">${pinned.map(m => memoHtml(m, true)).join('')}</div></section>` : '';
+  for (let d = new Date(end.getTime() - 86400000); d >= start; d.setDate(d.getDate() - 1)) {
+    if (d > today) continue;
+    const k = localDateStr(d);
+    html += daySection(k, groups.get(k) || [], { addable: true });
+  }
+  return html;
+}
+
+function renderWeekBar() {
+  const show = isWeekMode();
+  $('week-bar').classList.toggle('hidden', !show);
+  if (!show) return;
+  const { label } = periodRange('week', state.week);
+  const n = state.memos.filter(m => !(state.week === 0 && m.pinned)).length;
+  $('week-label').innerHTML = `<strong>${state.week === 0 ? 'This week' : state.week === -1 ? 'Last week' : label.split(',')[0]}</strong>
+    <span class="muted small">${label} · ${n} memo${n === 1 ? '' : 's'}</span>`;
+  $('week-next').disabled = state.week >= 0;
+  $('week-today').classList.toggle('hidden', state.week === 0);
+}
+
+function addOnDay(key) {
+  if (key === localDateStr(new Date())) state.composeDate = null;
+  else {
+    const now = new Date();
+    const d = new Date(key + 'T00:00:00');
+    d.setHours(now.getHours(), now.getMinutes());
+    state.composeDate = d;
+  }
+  renderComposeDate();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  $('compose-text').focus({ preventScroll: true });
 }
 
 function renderComposerAttachments() {
@@ -485,6 +590,8 @@ function wireUi() {
   });
 
   $('memo-list').addEventListener('click', async e => {
+    const add = e.target.closest('[data-add-day]');
+    if (add) { addOnDay(add.dataset.addDay); return; }
     const tag = e.target.closest('.tag');
     if (tag) { setFilter({ tag: tag.dataset.tag }); return; }
     const act = e.target.closest('[data-act]');
@@ -513,6 +620,9 @@ function wireUi() {
   });
 
   $('load-more').addEventListener('click', () => loadMemos(false));
+  $('week-prev').addEventListener('click', () => { state.week--; loadMemos(true); });
+  $('week-next').addEventListener('click', () => { if (state.week < 0) { state.week++; loadMemos(true); } });
+  $('week-today').addEventListener('click', () => { state.week = 0; loadMemos(true); });
   $('menu-btn').addEventListener('click', openSidebar);
   $('scrim').addEventListener('click', closeSidebar);
   $('export-btn').addEventListener('click', exportAll);

@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <link rel="stylesheet" href="style.css?v=202612091536" />
+  <link rel="stylesheet" href="style.css?v=202612091546" />
 </head>
 <body>
   <!-- Login -->
@@ -74,6 +74,12 @@
       </form>
 
       <div id="filter-bar" class="filter-bar hidden"></div>
+      <div id="week-bar" class="week-bar hidden">
+        <button id="week-prev" class="icon-btn" aria-label="Previous week">‹</button>
+        <div id="week-label" class="week-label"></div>
+        <button id="week-today" class="btn ghost small hidden">This week</button>
+        <button id="week-next" class="icon-btn" aria-label="Next week">›</button>
+      </div>
       <div id="memo-list" class="memo-list"></div>
       <button id="load-more" class="btn ghost load-more hidden">Load more</button>
       <p id="empty" class="empty hidden">No memos yet.</p>
@@ -131,10 +137,10 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
-  <script src="config.js?v=202612091536"></script>
-  <script src="common.js?v=202612091536"></script>
-  <script src="app.js?v=202612091536"></script>
-  <script src="categories.js?v=202612091536"></script>
-  <script src="recap.js?v=202612091536"></script>
+  <script src="config.js?v=202612091546"></script>
+  <script src="common.js?v=202612091546"></script>
+  <script src="app.js?v=202612091546"></script>
+  <script src="categories.js?v=202612091546"></script>
+  <script src="recap.js?v=202612091546"></script>
 </body>
 </html>

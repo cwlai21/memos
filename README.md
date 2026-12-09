@@ -4,6 +4,8 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
 (same project as the habit tracker). No server to run.
 
 ## Features
+- **Week view**: Home shows the current week grouped by day (‹ › to change week, ＋ on a day to add a memo there);
+  filters and search show all matches grouped by date
 - Markdown memos with `#tags` (Chinese tags work), clickable tag filter + counts
 - `- [ ]` task lists you can tick directly in the timeline
 - Search, pin, archive/restore, edit, delete
