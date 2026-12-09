@@ -1,0 +1,44 @@
+name: Memos release alert
+
+on:
+  schedule:
+    - cron: '0 1 * * 1'         # every Monday 01:00 UTC = 09:00 Taipei
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Open an issue for a new upstream release
+        run: |
+          set -euo pipefail
+          rel=$(gh release view -R usememos/memos --json tagName,name,url,publishedAt,body)
+          tag=$(jq -r .tagName <<<"$rel")
+          title="New Memos release: $tag"
+          existing=$(gh issue list -R "$GITHUB_REPOSITORY" --state all --label memos-release --search "\"$title\" in:title" --json number --jq length)
+          if [ "$existing" != "0" ]; then
+            echo "Already tracked: $tag"
+            exit 0
+          fi
+          gh label create memos-release -R "$GITHUB_REPOSITORY" --color 16a34a --description "Upstream Memos release" 2>/dev/null || true
+          {
+            echo "Memos **$tag** was released on $(jq -r .publishedAt <<<"$rel" | cut -dT -f1)."
+            echo
+            echo "Release page: $(jq -r .url <<<"$rel")"
+            echo
+            echo "Want any of these features in Memos Lite? Ask Claude to add them, then close this issue."
+            echo
+            echo "---"
+            echo
+            jq -r .body <<<"$rel" | head -c 60000
+          } > body.md
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --label memos-release --body-file body.md
+      - name: Keepalive
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/memos-release-alert.yml/enable"

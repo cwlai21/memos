@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex" />
+  <title>Memos Recap</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="page" class="share-page">
+    <p class="empty">Loading…</p>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <script src="config.js"></script>
+  <script src="common.js"></script>
+  <script>
+    const page = document.getElementById('page');
+    const fail = msg => { page.innerHTML = `<p class="empty">${escapeHtml(msg)}</p>`; };
+
+    function attachments(list) {
+      if (!list.length) return '';
+      return `<div class="attachments">${list.map(a => a.type.startsWith('image/')
+        ? `<div class="att"><a href="${escapeHtml(a.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url)}" alt="${escapeHtml(a.name)}" loading="lazy" /></a></div>`
+        : `<div class="att file"><a href="${escapeHtml(a.url)}" target="_blank" rel="noopener">📄 ${escapeHtml(a.name)}</a></div>`
+      ).join('')}</div>`;
+    }
+
+    async function main() {
+      const id = new URLSearchParams(location.search).get('id');
+      if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return fail('This link is not valid.');
+      const db = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+      const { data, error } = await db.rpc('get_shared_recap', { recap_id: id });
+      if (error) return fail(error.message);
+      if (!data.length) return fail('This recap was removed or never existed.');
+
+      const { title, data: d } = data[0];
+      const s = d.stats;
+      document.title = title;
+      const maxTag = s.tags[0]?.[1] || 1;
+      const maxWd = Math.max(1, ...s.weekdays);
+      const tile = (v, l) => `<div class="stat card"><div class="stat-value">${v}</div><div class="stat-label">${l}</div></div>`;
+
+      page.innerHTML = `
+        <header class="share-hero">
+          <div class="eyebrow">Memos recap</div>
+          <h1>${escapeHtml(d.label)}</h1>
+        </header>
+        <div class="stats">
+          ${tile(s.memos, 'memos')}${tile(s.activeDays, 'active days')}${tile(s.longestStreak, 'day streak')}${tile(s.photos, 'photos')}
+        </div>
+        <div class="recap-grid">
+          ${s.tags.length ? `<div class="card recap-card"><h3 class="recap-h">Top tags</h3>
+            ${s.tags.slice(0, 8).map(([t, c]) => `<div class="bar-row"><span class="bar-label">#${escapeHtml(t)}</span>
+              <span class="bar"><span style="width:${(c / maxTag) * 100}%"></span></span><span class="bar-n">${c}</span></div>`).join('')}
+          </div>` : ''}
+          <div class="card recap-card"><h3 class="recap-h">Busiest days</h3>
+            <div class="wd-chart">${s.weekdays.map((n, i) => `<div class="wd"><span class="wd-n">${n || ''}</span>
+              <span class="wd-bar" style="height:${(n / maxWd) * 100}%"></span><span class="wd-l">${WEEKDAYS[i][0]}</span></div>`).join('')}</div>
+          </div>
+        </div>
+        ${d.memos.length ? `<h3 class="recap-h">Highlights</h3><div class="memo-list">${d.memos.map(m => `
+          <article class="memo card">
+            <header class="memo-head"><time>${new Date(m.created_at).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}</time></header>
+            <div class="memo-body md">${renderMarkdown(m.content)}</div>
+            ${attachments(m.attachments)}
+          </article>`).join('')}</div>` : ''}
+        <p class="share-footer">Shared from Memos Lite</p>`;
+      page.querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+      page.querySelectorAll('.memo-body input[type=checkbox]').forEach(cb => { cb.disabled = true; });
+    }
+
+    main().catch(e => fail(e.message || String(e)));
+  </script>
+</body>
+</html>

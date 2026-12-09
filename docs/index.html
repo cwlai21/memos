@@ -33,6 +33,7 @@
       <div class="brand"><img src="icons/icon.svg" alt="" /> Memos</div>
       <nav class="views">
         <button class="view-btn active" data-view="home">Home</button>
+        <button class="view-btn" data-view="recap">Recap</button>
         <button class="view-btn" data-view="archived">Archived</button>
       </nav>
       <div id="heatmap" class="heatmap" aria-label="Activity, last 12 weeks"></div>
@@ -51,6 +52,7 @@
         <input id="search" type="search" placeholder="Search memos…" />
       </header>
 
+      <div id="timeline" class="timeline">
       <form id="composer" class="composer card">
         <textarea id="compose-text" rows="3" placeholder="Any thoughts…  (#tag, Markdown, - [ ] tasks)"></textarea>
         <div id="compose-attachments" class="attach-preview"></div>
@@ -67,6 +69,38 @@
       <div id="memo-list" class="memo-list"></div>
       <button id="load-more" class="btn ghost load-more hidden">Load more</button>
       <p id="empty" class="empty hidden">No memos yet.</p>
+      </div>
+
+      <section id="recap" class="recap hidden">
+        <div class="recap-head">
+          <div class="seg" id="recap-kind">
+            <button data-kind="week" class="active">Week</button>
+            <button data-kind="month">Month</button>
+            <button data-kind="year">Year</button>
+          </div>
+          <div class="recap-nav">
+            <button id="recap-prev" class="icon-btn" aria-label="Previous">‹</button>
+            <span id="recap-label"></span>
+            <button id="recap-next" class="icon-btn" aria-label="Next">›</button>
+          </div>
+        </div>
+        <div id="recap-body"></div>
+
+        <div class="share-panel card">
+          <div class="share-row">
+            <strong>Share this recap</strong>
+            <span id="share-count" class="muted small"></span>
+          </div>
+          <label class="check small"><input type="checkbox" id="share-tags" checked /> Include tag names</label>
+          <p class="muted small share-note">Shared: the stats above plus only the memos you tick. Everything else stays private.</p>
+          <div class="share-row">
+            <button id="share-image" class="btn">🖼 Share image</button>
+            <button id="share-link" class="btn primary">🔗 Create link</button>
+          </div>
+          <div id="share-result" class="share-result hidden"></div>
+          <div id="shared-links" class="shared-links"></div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -76,6 +110,8 @@
   <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
   <script src="config.js"></script>
+  <script src="common.js"></script>
   <script src="app.js"></script>
+  <script src="recap.js"></script>
 </body>
 </html>

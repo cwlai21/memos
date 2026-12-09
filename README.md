@@ -12,13 +12,24 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
 - Draft auto-saved while typing; ⌘/Ctrl+Enter to save; paste images straight in
 - Light/dark mode, phone layout, "Add to Home Screen" icon
 - Export all memos as JSON
+- **Recap** view (Week / Month / Year): stats, top tags, busiest weekdays, photos, "on this day"
+- Share a recap as a PNG image, or as a public link (`share.html?id=…`) with only the memos you tick;
+  links can be revoked from the Recap page. Photos in shared links use signed URLs valid for 1 year.
+
+## Automations (GitHub Actions)
+- **Bi-weekly recap email** (`.github/workflows/recap-email.yml`): runs Sundays 20:00 Taipei, sends every
+  other week starting 2026-12-13. Needs repo secrets `MEMOS_EMAIL`, `MEMOS_PASSWORD` (your Memos login),
+  `GMAIL_USER`, `GMAIL_APP_PASSWORD` (a Google app password), optional `RECAP_TO`.
+  Run it now: Actions → Bi-weekly recap email → Run workflow.
+- **Memos release alert** (`.github/workflows/memos-release-alert.yml`): Mondays, opens an issue labelled
+  `memos-release` when usememos/memos publishes a new version.
 
 ## Privacy
 The publishable key in `docs/config.js` is public by design. Every row and file is
 protected by row-level security: only the signed-in owner can read or write it.
 
 ## Setup (once)
-1. Supabase → SQL Editor → run `setup.sql`.
+1. Supabase → SQL Editor → run `setup.sql` (safe to re-run after updates).
 2. Authentication → Users → **Add user** → email + password, tick *Auto Confirm User*.
 3. Authentication → Sign In / Providers → Email → turn **off** "Allow new users to sign up"
    (also the global "Allow new users to sign up" toggle), so nobody else can create an account.

@@ -31,14 +31,6 @@ function toast(msg, isError = false) {
   toast.t = setTimeout(() => el.classList.add('hidden'), 3000);
 }
 
-function escapeHtml(s) {
-  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function localDateStr(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function relativeTime(iso) {
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
   if (diff < 60) return 'just now';
@@ -48,40 +40,12 @@ function relativeTime(iso) {
   return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-const TAG_RE = /(^|\s)#([\p{L}\p{N}_\-\/]+)/gu;
-const FENCE_RE = /(```[\s\S]*?(?:```|$))/g;
-const INLINE_CODE_RE = /(`[^`\n]*`)/g;
-
-// Apply fn only to text outside fenced and inline code.
-function mapOutsideCode(text, fn) {
-  return text.split(FENCE_RE).map((part, i) =>
-    i % 2 ? part : part.split(INLINE_CODE_RE).map((p, j) => (j % 2 ? p : fn(p))).join('')
-  ).join('');
-}
-
-function extractTags(text) {
-  const tags = new Set();
-  mapOutsideCode(text, part => {
-    for (const m of part.matchAll(TAG_RE)) tags.add(m[2]);
-    return part;
-  });
-  return [...tags];
-}
-
-function renderMarkdown(text) {
-  const withTags = mapOutsideCode(text, part =>
-    part.replace(TAG_RE, (_, pre, tag) => `${pre}<span class="tag" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</span>`)
-  );
-  const html = marked.parse(withTags, { gfm: true, breaks: true });
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
-}
-
 // Flip the nth "- [ ]" task marker in the raw content (outside fenced code).
 function toggleTask(text, n) {
   let count = 0;
   return text.split(FENCE_RE).map((part, i) => {
     if (i % 2) return part;
-    return part.replace(/^(\s*(?:[-*+]|\d+\.)\s+)\[( |x|X)\]/gm, (m, pre, mark) => {
+    return part.replace(TASK_RE, (m, pre, mark) => {
       if (count++ !== n) return m;
       return `${pre}[${mark === ' ' ? 'x' : ' '}]`;
     });
@@ -173,8 +137,12 @@ async function loadStats() {
 }
 
 function refresh() {
-  loadMemos(true);
+  const recap = state.view === 'recap';
+  $('timeline').classList.toggle('hidden', recap);
+  $('search').classList.toggle('hidden', recap);
+  $('recap').classList.toggle('hidden', !recap);
   loadStats();
+  if (recap) loadRecap(); else loadMemos(true);
 }
 
 // ---- Rendering ----
@@ -382,7 +350,10 @@ function autoGrow(ta) {
 }
 
 function setFilter(patch) {
+  // Picking a tag or day from the sidebar while on Recap jumps back to the timeline.
+  if (state.view === 'recap' && !patch.view && (patch.tag || patch.date)) patch.view = 'home';
   Object.assign(state, patch);
+  document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x.dataset.view === state.view));
   closeSidebar();
   window.scrollTo({ top: 0 });
   refresh();
@@ -420,10 +391,7 @@ function wireUi() {
     searchTimer = setTimeout(() => { state.search = e.target.value.trim(); loadMemos(true); }, 250);
   });
 
-  document.querySelectorAll('.view-btn').forEach(b => b.addEventListener('click', () => {
-    document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x === b));
-    setFilter({ view: b.dataset.view });
-  }));
+  document.querySelectorAll('.view-btn').forEach(b => b.addEventListener('click', () => setFilter({ view: b.dataset.view })));
 
   $('tag-list').addEventListener('click', e => {
     const b = e.target.closest('.tag-btn');
@@ -493,6 +461,10 @@ function showApp(user) {
   if (!user) { state.memos = []; $('memo-list').innerHTML = ''; }
 }
 
-wireUi();
-db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));
-db.auth.onAuthStateChange((_event, session) => showApp(session?.user || null));
+// Boot once every script (including recap.js) has loaded.
+document.addEventListener('DOMContentLoaded', () => {
+  wireUi();
+  wireRecap();
+  db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));
+  db.auth.onAuthStateChange((_event, session) => showApp(session?.user || null));
+});

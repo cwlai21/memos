@@ -46,3 +46,34 @@ create policy "own attachments" on storage.objects
   for all to authenticated
   using (bucket_id = 'memo-attachments' and (storage.foldername(name))[1] = auth.uid()::text)
   with check (bucket_id = 'memo-attachments' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ---------------------------------------------------------------
+-- Shared recaps (added later; safe to re-run this whole file).
+-- A recap is a frozen snapshot of stats + the memos you chose to share.
+-- Only you can create/list/delete them; anyone with the link can view
+-- one through get_shared_recap(), but nobody can list them.
+-- ---------------------------------------------------------------
+create table if not exists recaps (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title      text not null default '',
+  data       jsonb not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+alter table recaps enable row level security;
+
+drop policy if exists "own recaps" on recaps;
+create policy "own recaps" on recaps
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+create or replace function get_shared_recap(recap_id uuid)
+returns table (title text, data jsonb, created_at timestamptz)
+language sql stable security definer set search_path = public
+as $$
+  select r.title, r.data, r.created_at from recaps r where r.id = recap_id;
+$$;
+
+grant execute on function get_shared_recap(uuid) to anon, authenticated;

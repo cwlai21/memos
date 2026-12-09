@@ -1,0 +1,45 @@
+name: Bi-weekly recap email
+
+on:
+  schedule:
+    - cron: '0 12 * * 0'        # every Sunday 12:00 UTC = 20:00 Taipei; script sends every other week
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Send now, even if this is not a send week'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write                # lets the keepalive step re-enable this workflow
+
+jobs:
+  recap:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Taipei
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - run: npm ci
+        working-directory: scripts
+      - run: node recap-email.js
+        working-directory: scripts
+        env:
+          RECAP_FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
+          MEMOS_EMAIL: ${{ secrets.MEMOS_EMAIL }}
+          MEMOS_PASSWORD: ${{ secrets.MEMOS_PASSWORD }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RECAP_TO: ${{ secrets.RECAP_TO }}
+      # GitHub pauses scheduled workflows after 60 days without commits; re-enabling resets that.
+      - name: Keepalive
+        if: always()
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/recap-email.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
