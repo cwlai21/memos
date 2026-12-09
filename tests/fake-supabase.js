@@ -56,6 +56,8 @@
       }) },
       auth: {
         getSession: async () => ({ data: { session: user ? { user } : null } }),
+        // Server copy of the user; F.serverCategories simulates edits made on another device.
+        getUser: async () => ({ data: { user: user && F.serverCategories ? { ...user, user_metadata: { ...user.user_metadata, categories: F.serverCategories } } : user }, error: null }),
         onAuthStateChange: cb => listeners.push(cb),
         signInWithPassword: async () => { user = { id: 'u1', user_metadata: { categories: [] } }; listeners.forEach(cb => cb('SIGNED_IN', { user })); return { error: null }; },
         signOut: async () => { user = null; listeners.forEach(cb => cb('SIGNED_OUT', null)); },

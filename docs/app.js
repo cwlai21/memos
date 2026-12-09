@@ -672,14 +672,35 @@ function wireUi() {
 function showApp(user) {
   const changed = state.user?.id !== user?.id;
   state.user = user;
-  state.catDefs = user?.user_metadata?.categories || [];
-  applyCats();
+  // Later auth events re-send the cached session; only take its categories on
+  // sign-in, so they can't overwrite the fresher copy from syncFromServer().
+  if (changed) { state.catDefs = user?.user_metadata?.categories || []; applyCats(); }
   if (user) { renderCategories(); updateComposeCategory(); }
   $('login-view').classList.toggle('hidden', !!user);
   $('app-view').classList.toggle('hidden', !user);
-  if (user && changed) refresh();
+  if (user && changed) { refresh(); syncFromServer(); }
   if (!user) { state.memos = []; $('memo-list').innerHTML = ''; }
 }
+
+// The session cached on this device holds the categories as they were at sign-in,
+// so changes made on another device would be missing. Fetch the live user instead.
+async function syncFromServer({ reload = false } = {}) {
+  const { data, error } = await db.auth.getUser();
+  if (error || !data?.user || data.user.id !== state.user?.id) return;
+  const fresh = data.user.user_metadata?.categories || [];
+  const changed = JSON.stringify(fresh) !== JSON.stringify(state.catDefs);
+  state.user = data.user;
+  if (changed) { state.catDefs = fresh; applyCats(); updateComposeCategory(); }
+  if (changed || reload) refresh();
+}
+
+// Coming back to the app (e.g. phone home-screen app left in the background):
+// pick up memos and categories written on other devices.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (state.user && hiddenAt && Date.now() - hiddenAt > 30_000) syncFromServer({ reload: true });
+});
 
 // Boot once every script (including recap.js) has loaded.
 document.addEventListener('DOMContentLoaded', () => {

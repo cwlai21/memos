@@ -130,6 +130,16 @@ test('week view: day groups, categories, hidden category tag, upcoming, pinned',
   await page.close();
 });
 
+test('categories changed on another device show up (live user, not the cached session)', { skip }, async () => {
+  const data = { ...DATA, memos: [...DATA.memos, memo(9, '#SideProject #memos\nCreate note record system', ['SideProject', 'memos'], at(9, 16, 22))],
+    serverCategories: [...DATA.categories, { id: 'side', name: 'SideProject', icon: '💡', color: 'purple', tags: [] }] };
+  const { page, errors } = await open('index.html', data);
+  await page.waitForFunction(() => document.querySelector('.memo[data-id="9"] .cat-badge'));
+  assert.equal(await page.$eval('.memo[data-id="9"] .cat-badge', el => el.textContent.trim()), '💡 SideProject');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('saving a memo writes content, tags, reminder and backdate', { skip }, async () => {
   const { page, errors } = await open('index.html');
   await page.waitForSelector('#compose-text');
