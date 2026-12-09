@@ -248,7 +248,7 @@ function memoHtml(m) {
     <header class="memo-head">
       ${catBadge(cat)}
       <time title="${new Date(m.created_at).toLocaleString()}${edited ? ' · edited ' + new Date(m.updated_at).toLocaleString() : ''}">
-        ${relativeTime(m.created_at)}${edited ? ' · edited' : ''}
+        ${relativeTime(m.created_at)}${edited ? '<span class="edited"> · edited</span>' : ''}
       </time>
       ${m.pinned && !archived ? '<span class="pin-badge">📌 Pinned</span>' : ''}
       <details class="menu">

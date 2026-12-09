@@ -355,3 +355,43 @@ button { cursor: pointer; }
 .date-chip { background: var(--hover); color: var(--text); }
 .date-in { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 13px; }
 .date-in input { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 3px 6px; font-size: 13px; max-width: 190px; }
+
+/* ---- Timeline spacing (composer was touching the first memo) ---- */
+.timeline { display: flex; flex-direction: column; gap: 12px; }
+
+/* ---- Phone ---- */
+@media (max-width: 760px) {
+  /* iOS zooms in on focus when a field's font is under 16px, leaving the page clipped. */
+  input, textarea, select { font-size: 16px !important; }
+
+  body { font-size: 16px; line-height: 1.55; }
+  .main { gap: 12px; padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .topbar {
+    margin: 0 -12px; padding: 8px 12px; gap: 6px;
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  #search { min-width: 0; height: 40px; }
+  .menu-btn { min-width: 40px; height: 40px; font-size: 20px; }
+
+  .memo-list { gap: 12px; }
+  .memo { padding: 12px 14px 14px; }
+  .memo.has-cat { background: var(--card); }           /* no color wash: crisper on small screens */
+  .memo-head { font-size: 13px; gap: 8px; margin-bottom: 6px; }
+  .memo-head .edited { display: none; }
+  .memo-head .cat-badge {
+    background: color-mix(in srgb, var(--cat) 16%, transparent);
+    padding: 2px 9px; border-radius: 999px; font-size: 13px;
+  }
+  .memo-head time { color: var(--muted); }
+  .md p { margin-bottom: .45em; }
+  .tag { font-size: 13px; padding: 1px 7px; }
+  .memo-body .tag:first-child { margin-right: 2px; }
+  .menu summary { min-width: 36px; height: 36px; }
+
+  .composer { padding: 10px 12px 8px; }
+  .composer textarea { min-height: 56px; }
+  .composer-bar .hint { display: none; }
+  .composer-bar .btn.primary { margin-left: auto; padding: 8px 18px; }
+}
