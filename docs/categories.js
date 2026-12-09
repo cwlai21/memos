@@ -141,7 +141,7 @@ function learnedHint(c) {
 }
 
 function openCatDialog() {
-  catDraft = state.catDefs.map(c => ({ ...c, tags: [...c.tags] }));
+  catDraft = state.catDefs.map(c => ({ ...c, origName: c.name, tags: c.tags.filter(t => t.toLowerCase() !== nameTag(c)) }));
   renderCatRows();
   closeSidebar();
   $('cat-dialog').showModal();
@@ -149,7 +149,13 @@ function openCatDialog() {
 
 async function saveCategories() {
   const cats = catDraft
-    .map(({ id, name, icon, color, tags }) => ({ id, name: name.trim(), icon: icon.trim(), color, tags: parseTagList(tags.join(' ')) }))
+    .map(({ id, name, icon, color, tags, origName }) => {
+      name = name.trim();
+      tags = parseTagList(tags.join(' '));
+      // Renamed? Keep the old name as an alias so memos tagged with it stay in the category.
+      if (origName && nameTag({ name: origName }) !== nameTag({ name })) tags.push(origName.replace(/\s+/g, ''));
+      return { id, name, icon: icon.trim(), color, tags: tags.filter(t => t.toLowerCase() !== nameTag({ name })) };
+    })
     .filter(c => c.name);
   const btn = $('cat-save');
   btn.disabled = true;
@@ -167,7 +173,7 @@ function wireCategories() {
       // One category per tag, then open the editor so names/colors can be adjusted before saving.
       const colors = Object.keys(CAT_COLORS);
       catDraft = state.allTags.map((t, i) => ({
-        id: crypto.randomUUID(), name: t, icon: guessIcon(t), color: colors[i % colors.length], tags: [t],
+        id: crypto.randomUUID(), name: t, icon: guessIcon(t), color: colors[i % colors.length], tags: [],
       }));
       renderCatRows();
       closeSidebar();
