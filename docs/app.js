@@ -1,0 +1,498 @@
+// ---- Supabase init ----
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const BUCKET = 'memo-attachments';
+const PAGE = 30;
+const DRAFT_KEY = 'memos-draft';
+
+// ---- State ----
+const state = {
+  user:      null,
+  view:      'home',     // 'home' | 'archived'
+  tag:       null,       // active tag filter
+  date:      null,       // active day filter, 'YYYY-MM-DD'
+  search:    '',
+  memos:     [],
+  hasMore:   false,
+  pending:   [],         // Files queued in the composer
+  urlCache:  {},         // storage path -> { url, exp }
+  loadToken: 0,          // guards against out-of-order list responses
+};
+
+const $ = id => document.getElementById(id);
+
+// ---- Helpers ----
+function toast(msg, isError = false) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.toggle('error', isError);
+  el.classList.remove('hidden');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.add('hidden'), 3000);
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function localDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function relativeTime(iso) {
+  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+const TAG_RE = /(^|\s)#([\p{L}\p{N}_\-\/]+)/gu;
+const FENCE_RE = /(```[\s\S]*?(?:```|$))/g;
+const INLINE_CODE_RE = /(`[^`\n]*`)/g;
+
+// Apply fn only to text outside fenced and inline code.
+function mapOutsideCode(text, fn) {
+  return text.split(FENCE_RE).map((part, i) =>
+    i % 2 ? part : part.split(INLINE_CODE_RE).map((p, j) => (j % 2 ? p : fn(p))).join('')
+  ).join('');
+}
+
+function extractTags(text) {
+  const tags = new Set();
+  mapOutsideCode(text, part => {
+    for (const m of part.matchAll(TAG_RE)) tags.add(m[2]);
+    return part;
+  });
+  return [...tags];
+}
+
+function renderMarkdown(text) {
+  const withTags = mapOutsideCode(text, part =>
+    part.replace(TAG_RE, (_, pre, tag) => `${pre}<span class="tag" data-tag="${escapeHtml(tag)}">#${escapeHtml(tag)}</span>`)
+  );
+  const html = marked.parse(withTags, { gfm: true, breaks: true });
+  return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
+}
+
+// Flip the nth "- [ ]" task marker in the raw content (outside fenced code).
+function toggleTask(text, n) {
+  let count = 0;
+  return text.split(FENCE_RE).map((part, i) => {
+    if (i % 2) return part;
+    return part.replace(/^(\s*(?:[-*+]|\d+\.)\s+)\[( |x|X)\]/gm, (m, pre, mark) => {
+      if (count++ !== n) return m;
+      return `${pre}[${mark === ' ' ? 'x' : ' '}]`;
+    });
+  }).join('');
+}
+
+function readDraft() {
+  try { return localStorage.getItem(DRAFT_KEY) || ''; } catch { return ''; }
+}
+function writeDraft(v) {
+  try { v ? localStorage.setItem(DRAFT_KEY, v) : localStorage.removeItem(DRAFT_KEY); } catch {}
+}
+
+// ---- Attachments ----
+async function uploadFiles(files) {
+  const out = [];
+  for (const file of files) {
+    const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-80);
+    const path = `${state.user.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
+    const { error } = await db.storage.from(BUCKET).upload(path, file, { contentType: file.type || undefined });
+    if (error) throw error;
+    out.push({ path, name: file.name, type: file.type || '' });
+  }
+  return out;
+}
+
+async function signUrls(paths) {
+  const now = Date.now();
+  const need = paths.filter(p => !(state.urlCache[p] && state.urlCache[p].exp > now + 60_000));
+  if (!need.length) return;
+  const { data, error } = await db.storage.from(BUCKET).createSignedUrls(need, 3600);
+  if (error) { console.error(error); return; }
+  for (const d of data) if (d.signedUrl) state.urlCache[d.path] = { url: d.signedUrl, exp: now + 3600_000 };
+}
+
+function attachmentsHtml(list, editable = false) {
+  if (!list || !list.length) return '';
+  return `<div class="attachments">${list.map((a, i) => {
+    const url = state.urlCache[a.path]?.url || '#';
+    const remove = editable ? `<button type="button" class="att-remove" data-idx="${i}" aria-label="Remove">×</button>` : '';
+    if (a.type.startsWith('image/')) {
+      return `<div class="att"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${escapeHtml(a.name)}" loading="lazy" /></a>${remove}</div>`;
+    }
+    return `<div class="att file"><a href="${url}" target="_blank" rel="noopener">📄 ${escapeHtml(a.name)}</a>${remove}</div>`;
+  }).join('')}</div>`;
+}
+
+// ---- Data ----
+function baseQuery(q) {
+  q = q.eq('archived', state.view === 'archived');
+  if (state.tag) q = q.contains('tags', [state.tag]);
+  if (state.search) q = q.ilike('content', `%${state.search.replace(/[\\%_]/g, c => '\\' + c)}%`);
+  if (state.date) {
+    const start = new Date(state.date + 'T00:00:00');
+    const end = new Date(start); end.setDate(end.getDate() + 1);
+    q = q.gte('created_at', start.toISOString()).lt('created_at', end.toISOString());
+  }
+  return q;
+}
+
+async function loadMemos(reset = true) {
+  const token = ++state.loadToken;
+  const offset = reset ? 0 : state.memos.length;
+  let q = baseQuery(db.from('memos').select('*'));
+  if (state.view === 'home') q = q.order('pinned', { ascending: false });
+  q = q.order('created_at', { ascending: false }).range(offset, offset + PAGE - 1);
+  const { data, error } = await q;
+  if (token !== state.loadToken) return;
+  if (error) { toast(error.message, true); return; }
+  await signUrls(data.flatMap(m => m.attachments.map(a => a.path)));
+  if (token !== state.loadToken) return;
+  state.memos = reset ? data : state.memos.concat(data);
+  state.hasMore = data.length === PAGE;
+  renderList();
+}
+
+// Tag counts + heatmap come from all non-archived memos (paged past the 1000-row cap).
+async function loadStats() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('memos').select('tags, created_at')
+      .eq('archived', false).range(from, from + 999);
+    if (error) { console.error(error); return; }
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  renderTags(rows);
+  renderHeatmap(rows);
+}
+
+function refresh() {
+  loadMemos(true);
+  loadStats();
+}
+
+// ---- Rendering ----
+function renderTags(rows) {
+  const counts = {};
+  for (const r of rows) for (const t of r.tags) counts[t] = (counts[t] || 0) + 1;
+  const tags = Object.keys(counts).sort((a, b) => a.localeCompare(b));
+  $('tag-list').innerHTML = tags.length
+    ? tags.map(t => `<li><button class="tag-btn ${state.tag === t ? 'active' : ''}" data-tag="${escapeHtml(t)}">
+        <span>#${escapeHtml(t)}</span><span class="count">${counts[t]}</span></button></li>`).join('')
+    : '<li class="muted small">Write #tag in a memo</li>';
+}
+
+function renderHeatmap(rows) {
+  const counts = {};
+  for (const r of rows) {
+    const k = localDateStr(new Date(r.created_at));
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  // 12 full weeks ending with the current week, columns = weeks, rows = Sun..Sat
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  start.setDate(start.getDate() - today.getDay() - 7 * 11);
+  const todayStr = localDateStr(today);
+  let cells = '';
+  for (let d = new Date(start); d <= today || d.getDay() !== 0; d.setDate(d.getDate() + 1)) {
+    const k = localDateStr(d);
+    const n = counts[k] || 0;
+    const lvl = n === 0 ? 0 : n === 1 ? 1 : n <= 3 ? 2 : n <= 6 ? 3 : 4;
+    const future = d > today;
+    cells += `<button class="hm-cell l${lvl} ${future ? 'future' : ''} ${state.date === k ? 'sel' : ''} ${k === todayStr ? 'today' : ''}"
+      data-date="${k}" title="${k}: ${n} memo${n === 1 ? '' : 's'}" ${future ? 'disabled' : ''}></button>`;
+  }
+  $('heatmap').innerHTML = cells;
+}
+
+function renderFilterBar() {
+  const chips = [];
+  if (state.tag) chips.push(`<button class="chip" data-clear="tag">#${escapeHtml(state.tag)} ×</button>`);
+  if (state.date) chips.push(`<button class="chip" data-clear="date">${state.date} ×</button>`);
+  $('filter-bar').innerHTML = chips.join('');
+  $('filter-bar').classList.toggle('hidden', !chips.length);
+}
+
+function memoHtml(m) {
+  const archived = state.view === 'archived';
+  const edited = new Date(m.updated_at) - new Date(m.created_at) > 60_000;
+  return `
+  <article class="memo card ${m.pinned && !archived ? 'pinned' : ''}" data-id="${m.id}">
+    <header class="memo-head">
+      <time title="${new Date(m.created_at).toLocaleString()}${edited ? ' · edited ' + new Date(m.updated_at).toLocaleString() : ''}">
+        ${relativeTime(m.created_at)}${edited ? ' · edited' : ''}
+      </time>
+      ${m.pinned && !archived ? '<span class="pin-badge">📌 Pinned</span>' : ''}
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Actions">⋯</summary>
+        <div class="menu-pop">
+          ${archived
+            ? `<button data-act="restore">Restore</button>`
+            : `<button data-act="edit">Edit</button>
+               <button data-act="pin">${m.pinned ? 'Unpin' : 'Pin'}</button>
+               <button data-act="copy">Copy text</button>
+               <button data-act="archive">Archive</button>`}
+          <button data-act="delete" class="danger">Delete</button>
+        </div>
+      </details>
+    </header>
+    <div class="memo-body md">${renderMarkdown(m.content)}</div>
+    ${attachmentsHtml(m.attachments)}
+  </article>`;
+}
+
+function renderList() {
+  renderFilterBar();
+  $('composer').classList.toggle('hidden', state.view === 'archived');
+  $('memo-list').innerHTML = state.memos.map(memoHtml).join('');
+  $('memo-list').querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+  $('memo-list').querySelectorAll('.memo-body').forEach(body => {
+    body.querySelectorAll('input[type=checkbox]').forEach((cb, i) => {
+      cb.disabled = state.view === 'archived';
+      cb.dataset.task = i;   // index within its own memo
+    });
+  });
+  $('load-more').classList.toggle('hidden', !state.hasMore);
+  const filtered = state.tag || state.date || state.search;
+  $('empty').textContent = filtered ? 'Nothing matches.' : state.view === 'archived' ? 'No archived memos.' : 'No memos yet.';
+  $('empty').classList.toggle('hidden', state.memos.length > 0);
+}
+
+function renderComposerAttachments() {
+  $('compose-attachments').innerHTML = state.pending.map((f, i) =>
+    `<span class="chip">${escapeHtml(f.name)} <button type="button" data-idx="${i}" aria-label="Remove">×</button></span>`
+  ).join('');
+}
+
+// ---- Memo actions ----
+const findMemo = id => state.memos.find(m => m.id === id);
+
+async function createMemo() {
+  const text = $('compose-text').value.trim();
+  if (!text && !state.pending.length) return;
+  const btn = $('compose-save');
+  btn.disabled = true;
+  try {
+    const attachments = await uploadFiles(state.pending);
+    const { error } = await db.from('memos').insert({ content: text, tags: extractTags(text), attachments });
+    if (error) throw error;
+    $('compose-text').value = '';
+    writeDraft('');
+    state.pending = [];
+    renderComposerAttachments();
+    autoGrow($('compose-text'));
+    refresh();
+  } catch (e) {
+    toast(e.message || String(e), true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function updateMemo(id, patch) {
+  const { error } = await db.from('memos').update(patch).eq('id', id);
+  if (error) { toast(error.message, true); return false; }
+  return true;
+}
+
+async function deleteMemo(m) {
+  if (!confirm('Delete this memo permanently?')) return;
+  const { error } = await db.from('memos').delete().eq('id', m.id);
+  if (error) { toast(error.message, true); return; }
+  if (m.attachments.length) await db.storage.from(BUCKET).remove(m.attachments.map(a => a.path));
+  refresh();
+}
+
+function startEdit(m) {
+  const card = document.querySelector(`.memo[data-id="${m.id}"]`);
+  let attachments = [...m.attachments];
+  let added = [];
+  card.classList.add('editing');
+  card.innerHTML = `
+    <textarea class="edit-text">${escapeHtml(m.content)}</textarea>
+    <div class="edit-atts"></div>
+    <div class="composer-bar">
+      <label class="icon-btn" title="Attach">📎<input type="file" multiple hidden class="edit-file" /></label>
+      <span class="hint">⌘/Ctrl + Enter · Esc</span>
+      <button type="button" class="btn ghost" data-edit="cancel">Cancel</button>
+      <button type="button" class="btn primary" data-edit="save">Save</button>
+    </div>`;
+  const ta = card.querySelector('.edit-text');
+  const drawAtts = () => {
+    card.querySelector('.edit-atts').innerHTML = attachmentsHtml(attachments, true) +
+      added.map(f => `<span class="chip">${escapeHtml(f.name)}</span>`).join('');
+  };
+  drawAtts();
+  autoGrow(ta);
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+
+  const save = async () => {
+    const text = ta.value.trim();
+    try {
+      const uploaded = await uploadFiles(added);
+      const removed = m.attachments.filter(a => !attachments.includes(a));
+      const ok = await updateMemo(m.id, { content: text, tags: extractTags(text), attachments: [...attachments, ...uploaded] });
+      if (ok && removed.length) await db.storage.from(BUCKET).remove(removed.map(a => a.path));
+      if (ok) refresh();
+    } catch (e) { toast(e.message || String(e), true); }
+  };
+
+  ta.addEventListener('input', () => autoGrow(ta));
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
+    if (e.key === 'Escape') renderList();
+  });
+  card.querySelector('.edit-file').addEventListener('change', e => { added.push(...e.target.files); e.target.value = ''; drawAtts(); });
+  card.addEventListener('click', e => {
+    const rm = e.target.closest('.att-remove');
+    if (rm) { attachments.splice(+rm.dataset.idx, 1); drawAtts(); return; }
+    const b = e.target.closest('[data-edit]');
+    if (!b) return;
+    if (b.dataset.edit === 'cancel') renderList(); else save();
+  });
+}
+
+async function exportAll() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from('memos').select('*').order('created_at').range(from, from + 999);
+    if (error) { toast(error.message, true); return; }
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `memos-${localDateStr(new Date())}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---- UI wiring ----
+function autoGrow(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, window.innerHeight * 0.6) + 'px';
+}
+
+function setFilter(patch) {
+  Object.assign(state, patch);
+  closeSidebar();
+  window.scrollTo({ top: 0 });
+  refresh();
+}
+
+function openSidebar()  { $('sidebar').classList.add('open'); $('scrim').classList.remove('hidden'); }
+function closeSidebar() { $('sidebar').classList.remove('open'); $('scrim').classList.add('hidden'); }
+
+function wireUi() {
+  const ta = $('compose-text');
+  ta.value = readDraft();
+  autoGrow(ta);
+  ta.addEventListener('input', () => { autoGrow(ta); writeDraft(ta.value); });
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); createMemo(); }
+  });
+  ta.addEventListener('paste', e => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) { e.preventDefault(); state.pending.push(...files); renderComposerAttachments(); }
+  });
+  $('composer').addEventListener('submit', e => { e.preventDefault(); createMemo(); });
+  $('compose-file').addEventListener('change', e => {
+    state.pending.push(...e.target.files);
+    e.target.value = '';
+    renderComposerAttachments();
+  });
+  $('compose-attachments').addEventListener('click', e => {
+    const b = e.target.closest('button[data-idx]');
+    if (b) { state.pending.splice(+b.dataset.idx, 1); renderComposerAttachments(); }
+  });
+
+  let searchTimer;
+  $('search').addEventListener('input', e => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { state.search = e.target.value.trim(); loadMemos(true); }, 250);
+  });
+
+  document.querySelectorAll('.view-btn').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x === b));
+    setFilter({ view: b.dataset.view });
+  }));
+
+  $('tag-list').addEventListener('click', e => {
+    const b = e.target.closest('.tag-btn');
+    if (b) setFilter({ tag: state.tag === b.dataset.tag ? null : b.dataset.tag });
+  });
+  $('heatmap').addEventListener('click', e => {
+    const c = e.target.closest('.hm-cell');
+    if (c && !c.disabled) setFilter({ date: state.date === c.dataset.date ? null : c.dataset.date });
+  });
+  $('filter-bar').addEventListener('click', e => {
+    const b = e.target.closest('[data-clear]');
+    if (b) setFilter({ [b.dataset.clear]: null });
+  });
+
+  $('memo-list').addEventListener('click', async e => {
+    const tag = e.target.closest('.tag');
+    if (tag) { setFilter({ tag: tag.dataset.tag }); return; }
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    const m = findMemo(+act.closest('.memo').dataset.id);
+    act.closest('details').open = false;
+    switch (act.dataset.act) {
+      case 'edit':    startEdit(m); break;
+      case 'pin':     if (await updateMemo(m.id, { pinned: !m.pinned })) loadMemos(true); break;
+      case 'archive': if (await updateMemo(m.id, { archived: true, pinned: false })) { refresh(); toast('Archived'); } break;
+      case 'restore': if (await updateMemo(m.id, { archived: false })) { refresh(); toast('Restored'); } break;
+      case 'copy':    try { await navigator.clipboard.writeText(m.content); toast('Copied'); } catch { toast('Copy failed', true); } break;
+      case 'delete':  deleteMemo(m); break;
+    }
+  });
+  $('memo-list').addEventListener('change', async e => {
+    const cb = e.target;
+    if (cb.type !== 'checkbox' || cb.dataset.task == null) return;
+    const m = findMemo(+cb.closest('.memo').dataset.id);
+    const content = toggleTask(m.content, +cb.dataset.task);
+    if (await updateMemo(m.id, { content })) m.content = content; else cb.checked = !cb.checked;
+  });
+  // Only one action menu open at a time; close on outside click.
+  document.addEventListener('click', e => {
+    document.querySelectorAll('details.menu[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  });
+
+  $('load-more').addEventListener('click', () => loadMemos(false));
+  $('menu-btn').addEventListener('click', openSidebar);
+  $('scrim').addEventListener('click', closeSidebar);
+  $('export-btn').addEventListener('click', exportAll);
+  $('logout-btn').addEventListener('click', () => db.auth.signOut());
+
+  $('login-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('login-error').textContent = '';
+    const { error } = await db.auth.signInWithPassword({
+      email: $('login-email').value.trim(),
+      password: $('login-password').value,
+    });
+    if (error) $('login-error').textContent = error.message;
+  });
+}
+
+// ---- Auth / boot ----
+function showApp(user) {
+  const changed = state.user?.id !== user?.id;
+  state.user = user;
+  $('login-view').classList.toggle('hidden', !!user);
+  $('app-view').classList.toggle('hidden', !user);
+  if (user && changed) refresh();
+  if (!user) { state.memos = []; $('memo-list').innerHTML = ''; }
+}
+
+wireUi();
+db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));
+db.auth.onAuthStateChange((_event, session) => showApp(session?.user || null));

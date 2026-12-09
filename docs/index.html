@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Memos</title>
+  <meta name="theme-color" content="#f7f6f3" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#18181b" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Memos" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Login -->
+  <section id="login-view" class="login hidden">
+    <form id="login-form" class="login-card">
+      <img src="icons/icon.svg" alt="" class="login-logo" />
+      <h1>Memos</h1>
+      <input id="login-email" type="email" placeholder="Email" autocomplete="username" required />
+      <input id="login-password" type="password" placeholder="Password" autocomplete="current-password" required />
+      <button type="submit" class="btn primary">Sign in</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- App -->
+  <div id="app-view" class="app hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="brand"><img src="icons/icon.svg" alt="" /> Memos</div>
+      <nav class="views">
+        <button class="view-btn active" data-view="home">Home</button>
+        <button class="view-btn" data-view="archived">Archived</button>
+      </nav>
+      <div id="heatmap" class="heatmap" aria-label="Activity, last 12 weeks"></div>
+      <div class="side-title">Tags</div>
+      <ul id="tag-list" class="tag-list"></ul>
+      <div class="side-footer">
+        <button id="export-btn" class="link-btn">Export JSON</button>
+        <button id="logout-btn" class="link-btn">Sign out</button>
+      </div>
+    </aside>
+    <div id="scrim" class="scrim hidden"></div>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="menu-btn" class="icon-btn menu-btn" aria-label="Menu">☰</button>
+        <input id="search" type="search" placeholder="Search memos…" />
+      </header>
+
+      <form id="composer" class="composer card">
+        <textarea id="compose-text" rows="3" placeholder="Any thoughts…  (#tag, Markdown, - [ ] tasks)"></textarea>
+        <div id="compose-attachments" class="attach-preview"></div>
+        <div class="composer-bar">
+          <label class="icon-btn" title="Attach image or file">
+            📎<input id="compose-file" type="file" multiple hidden />
+          </label>
+          <span class="hint">⌘/Ctrl + Enter</span>
+          <button type="submit" class="btn primary" id="compose-save">Save</button>
+        </div>
+      </form>
+
+      <div id="filter-bar" class="filter-bar hidden"></div>
+      <div id="memo-list" class="memo-list"></div>
+      <button id="load-more" class="btn ghost load-more hidden">Load more</button>
+      <p id="empty" class="empty hidden">No memos yet.</p>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

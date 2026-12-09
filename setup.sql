@@ -1,0 +1,48 @@
+-- Run once in the Supabase SQL Editor (Project → SQL Editor → New query).
+-- Creates the memos table and an attachments bucket, both locked down so
+-- each signed-in user can only see and change their own rows/files.
+
+create table if not exists memos (
+  id          bigserial primary key,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  content     text not null default '',
+  tags        text[] not null default '{}',
+  attachments jsonb not null default '[]',   -- [{path, name, type}]
+  pinned      boolean not null default false,
+  archived    boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+create index if not exists memos_user_created_idx on memos (user_id, archived, pinned desc, created_at desc);
+create index if not exists memos_tags_idx on memos using gin (tags);
+
+alter table memos enable row level security;
+
+drop policy if exists "own memos" on memos;
+create policy "own memos" on memos
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- Keep updated_at current on edits.
+create or replace function memos_touch() returns trigger language plpgsql as $$
+begin
+  new.updated_at := now();
+  return new;
+end $$;
+
+drop trigger if exists memos_touch on memos;
+create trigger memos_touch before update on memos
+  for each row execute function memos_touch();
+
+-- Private bucket for images/files. Files live under <user_id>/...
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('memo-attachments', 'memo-attachments', false, 10485760)
+on conflict (id) do nothing;
+
+drop policy if exists "own attachments" on storage.objects;
+create policy "own attachments" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'memo-attachments' and (storage.foldername(name))[1] = auth.uid()::text)
+  with check (bucket_id = 'memo-attachments' and (storage.foldername(name))[1] = auth.uid()::text);
