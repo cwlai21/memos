@@ -126,3 +126,14 @@ test('computeRecap: counts, streak, busiest day, weekdays, categories', () => {
   assert.deepEqual(r.categories.map(x => [x.name, x.count]), [['Tennis', 2], ['NBA', 1]]);
   assert.deepEqual(r.tags[0], ['NBA', 2]);
 });
+
+test('batch text edits: add/remove tag on the tag line, merge', () => {
+  assert.equal(c.addTagToContent('#SideProject #memos\nCreate note', 'TechNews'), '#SideProject #memos #TechNews\nCreate note');
+  assert.equal(c.addTagToContent('Plain text', '#TechNews'), '#TechNews\nPlain text');
+  assert.equal(c.addTagToContent('#technews hi', 'TechNews'), '#technews hi', 'already tagged (any case)');
+  assert.equal(c.removeTagFromContent('#SideProject #TechNews #memos\nbody #TechNews here', 'TechNews'), '#SideProject #memos\nbody here');
+  assert.equal(c.removeTagFromContent('#TechNews\nbody', 'technews'), 'body', 'empty tag line dropped');
+  assert.equal(c.removeTagFromContent('x `#TechNews` #TechNews', 'TechNews'), 'x `#TechNews`', 'code untouched');
+  assert.equal(c.removeTagFromContent('#TechNewsDaily #TechNews', 'TechNews'), '#TechNewsDaily', 'longer tags untouched');
+  assert.equal(c.mergeContents(['a\n', '', ' b']), 'a\n\n---\n\nb');
+});

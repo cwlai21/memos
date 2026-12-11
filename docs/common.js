@@ -65,6 +65,38 @@ function toggleTask(text, n) {
   }).join('');
 }
 
+// ---- Batch edits on memo text ----
+const TAG_LINE_RE = /^\s*(#[\p{L}\p{N}_\-\/]+\s*)+$/u;
+const cleanTag = t => String(t).trim().replace(/^#+/, '');
+
+// Adds #tag to the leading tag line ("#category #tag ..."), or as a new first line.
+function addTagToContent(content, tag) {
+  tag = cleanTag(tag);
+  if (!tag || extractTags(content).some(t => t.toLowerCase() === tag.toLowerCase())) return content;
+  const lines = content.split('\n');
+  if (TAG_LINE_RE.test(lines[0])) lines[0] = `${lines[0].trimEnd()} #${tag}`;
+  else lines.unshift(`#${tag}`);
+  return lines.join('\n');
+}
+
+// Removes every #tag (case-insensitive, outside code); drops a tag line left empty.
+function removeTagFromContent(content, tag) {
+  tag = cleanTag(tag);
+  if (!tag) return content;
+  const esc = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(^|\\s)#${esc}(?=\\s|$)`, 'giu');
+  const firstWasTags = TAG_LINE_RE.test(content.split('\n')[0]);
+  let out = mapOutsideCode(content, part => part.replace(re, '$1'));
+  out = out.split('\n').map(l => l.replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/, '')).join('\n');
+  if (firstWasTags && /^\s*$/.test(out.split('\n')[0])) out = out.split('\n').slice(1).join('\n');
+  return out.replace(/^[ \t]+/, '');
+}
+
+// One memo from several (already sorted oldest first).
+function mergeContents(contents) {
+  return contents.map(c => c.trim()).filter(Boolean).join('\n\n---\n\n');
+}
+
 // Count "- [ ]" / "- [x]" tasks outside fenced code.
 function countTasks(text) {
   let open = 0, done = 0;
@@ -219,5 +251,6 @@ function computeRecap(memos, cats = []) {
 
 if (typeof module !== 'undefined') {
   module.exports = { escapeHtml, localDateStr, extractTags, renderMarkdown, countTasks, plainText, periodRange, computeRecap, WEEKDAYS,
-    CAT_COLORS, categoryFor, categoryForTag, expandCategories, renderMemoBody, toggleTask, parseTagList, mapOutsideCode };
+    CAT_COLORS, categoryFor, categoryForTag, expandCategories, renderMemoBody, toggleTask, parseTagList, mapOutsideCode,
+    addTagToContent, removeTagFromContent, mergeContents };
 }

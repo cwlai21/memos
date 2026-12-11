@@ -9,10 +9,18 @@
 
   function query(table) {
     const filters = [];
-    let order = null, lim = Infinity, from = 0, to = Infinity, single = false, pending = null;
+    let order = null, lim = Infinity, from = 0, to = Infinity, single = false, pending = null, ids;
     const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     const run = () => {
-      if (pending) { writes.push({ table, ...pending }); return { data: pending.op === 'insert' ? { id: 'new-id' } : null, error: null }; }
+      if (pending) {
+        writes.push({ table, ...pending, ...(ids ? { ids } : {}) });
+        // Apply the write so later reads see it.
+        const hit = r => filters.every(f => f(r));
+        if (pending.op === 'update') tables[table].filter(hit).forEach(r => Object.assign(r, pending.patch));
+        if (pending.op === 'delete') tables[table] = tables[table].filter(r => !hit(r));
+        if (pending.op === 'insert') tables[table].push({ id: 1000 + writes.length, attachments: [], archived: false, pinned: false, ...pending.row });
+        return { data: pending.op === 'insert' ? { id: 'new-id' } : null, error: null };
+      }
       let rows = tables[table].filter(r => filters.every(f => f(r)));
       if (order) rows = rows.slice().sort((a, b) => order.asc ? cmp(a[order.col], b[order.col]) : cmp(b[order.col], a[order.col]));
       rows = rows.slice(from, Math.min(to + 1, from + lim));
@@ -20,7 +28,8 @@
     };
     const q = {
       select() { return q; },
-      eq(c, v) { filters.push(r => r[c] === v); return q; },
+      eq(c, v) { filters.push(r => r[c] === v); if (c === 'id') ids = [v]; return q; },
+      in(c, v) { filters.push(r => v.includes(r[c])); if (c === 'id') ids = [...v]; return q; },
       is(c, v) { filters.push(r => (r[c] ?? null) === v); return q; },
       gte(c, v) { filters.push(r => r[c] != null && r[c] >= v); return q; },
       lte(c, v) { filters.push(r => r[c] != null && r[c] <= v); return q; },

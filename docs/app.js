@@ -266,8 +266,9 @@ function memoHtml(m, withDate = false) {
   const edited = new Date(m.updated_at) - new Date(m.created_at) > 60_000;
   const cat = categoryFor(m.tags, state.cats);
   return `
-  <article class="memo card ${m.pinned && !archived ? 'pinned' : ''} ${catClass(cat)}" data-id="${m.id}" ${catStyle(cat)}>
+  <article class="memo card ${m.pinned && !archived ? 'pinned' : ''} ${catClass(cat)} ${state.selecting ? 'selecting' : ''} ${state.sel.has(m.id) ? 'selected' : ''}" data-id="${m.id}" ${catStyle(cat)}>
     <header class="memo-head">
+      ${selBox(m)}
       ${catBadge(cat)}
       <time title="${new Date(m.created_at).toLocaleString()}${edited ? ' · edited ' + new Date(m.updated_at).toLocaleString() : ''}">
         ${withDate ? new Date(m.created_at).toLocaleDateString('en', { month: 'short', day: 'numeric' }) + ' · ' : ''}${new Date(m.created_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}${edited ? '<span class="edited"> · edited</span>' : ''}
@@ -295,15 +296,17 @@ function memoHtml(m, withDate = false) {
 
 function renderList() {
   renderFilterBar();
-  $('composer').classList.toggle('hidden', state.view === 'archived');
+  $('composer').classList.toggle('hidden', state.view === 'archived' || state.selecting);
   updateComposeCategory();
   $('memo-list').innerHTML = isWeekMode() ? weekHtml() : groupedHtml(state.memos);
   renderWeekBar();
+  renderListTools();
+  renderBatchBar();
   decorateTags($('memo-list'));
   $('memo-list').querySelectorAll('.memo-body a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
   $('memo-list').querySelectorAll('.memo-body').forEach(body => {
     body.querySelectorAll('input[type=checkbox]').forEach((cb, i) => {
-      cb.disabled = state.view === 'archived';
+      cb.disabled = state.view === 'archived' || state.selecting;
       cb.dataset.task = i;   // index within its own memo
     });
   });
@@ -325,7 +328,8 @@ function dayLabel(key) {
 function daySection(key, memos, { addable = false } = {}) {
   const head = `<div class="day-head"><span>${dayLabel(key)}</span>
     ${memos.length ? `<span class="day-count">${memos.length}</span>` : ''}
-    ${addable && state.view === 'home' ? `<button class="day-add" data-add-day="${key}" aria-label="Add a memo on ${key}">＋</button>` : ''}</div>`;
+    ${selDayBtn(key, memos)}
+    ${addable && state.view === 'home' && !state.selecting ? `<button class="day-add" data-add-day="${key}" aria-label="Add a memo on ${key}">＋</button>` : ''}</div>`;
   return `<section class="day ${memos.length ? '' : 'empty-day'}" data-day="${key}">${head}
     ${memos.length ? `<div class="day-memos">${memos.map(m => memoHtml(m)).join('')}</div>` : ''}</section>`;
 }
@@ -550,6 +554,7 @@ function setFilter(patch) {
   if (state.view === 'recap' && !patch.view && (patch.tag || patch.cat || patch.date)) patch.view = 'home';
   Object.assign(state, patch);
   if ('date' in patch) syncComposeDateWithFilter();
+  if ('view' in patch) { state.selecting = false; state.sel = new Set(); }
   document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x.dataset.view === state.view));
   closeSidebar();
   window.scrollTo({ top: 0 });
@@ -707,6 +712,7 @@ document.addEventListener('DOMContentLoaded', () => {
   wireUi();
   renderComposeDate();
   wireReminders();
+  wireBatch();
   wireRecap();
   wireCategories();
   db.auth.getSession().then(({ data }) => showApp(data.session?.user || null));

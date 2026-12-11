@@ -227,6 +227,73 @@ test('one-tap assign adds an unsorted tag to a category', { skip }, async () => 
   await page.close();
 });
 
+test('batch: select a day, archive; select all matching a tag, add/remove tag, move, merge', { skip }, async () => {
+  const data = JSON.parse(JSON.stringify({ ...DATA, memos: [...DATA.memos,
+    memo(30, '#SideProject #TechNews\nAI news', ['SideProject', 'TechNews'], at(4, 9)),
+    memo(31, '#TechNews\nChip news', ['TechNews'], at(1, 9)),
+    memo(32, 'Fed news #TechNews', ['TechNews'], at(9, 9, 30)),
+  ] }));
+  const { page, errors } = await open('index.html', data);
+  const writes = () => page.evaluate(() => window.__WRITES.filter(w => w.op));
+  const answer = async value => {   // fill the batch dialog
+    await page.waitForSelector('#batch-dialog[open]');
+    await page.$eval('#bd-input', (el, v) => { el.value = v; }, value);
+    await page.click('#bd-form button[type=submit]');
+  };
+  page.on('dialog', d => d.accept());   // confirm() for merge
+
+  // 1. Select Tuesday via "Select day" and archive it.
+  await page.waitForSelector('#sel-start');
+  await page.click('#sel-start');
+  await page.click('[data-sel-day="2026-12-08"]');
+  assert.match(await page.$eval('.bb-count', el => el.textContent), /^1 selected$/);
+  await page.click('[data-batch="archive"]');
+  await page.waitForFunction(() => window.__WRITES.some(w => w.op === 'update' && w.patch.archived === true));
+  let w = (await writes()).find(x => x.patch?.archived === true);
+  assert.deepEqual(w.ids, [3], 'Tuesday held only the badminton memo');
+
+  // 2. Filter by #TechNews, select all matching (incl. ones outside this week), add a tag.
+  // (in select mode a tap selects, so set the filter the way the sidebar does)
+  await page.evaluate(() => setFilter({ tag: 'TechNews' }));
+  await page.waitForSelector('#sel-all-matching');
+  await page.click('#sel-all-matching');
+  await page.waitForFunction(() => state.sel.size === 3);
+  await page.click('[data-batch="addtag"]');
+  await answer('Reading');
+  await page.waitForFunction(() => window.__WRITES.filter(w => w.op === 'update' && w.patch.content?.includes('#Reading')).length === 3);
+  const tagged = Object.fromEntries((await writes()).filter(x => x.patch?.content?.includes('#Reading')).map(x => [x.ids[0], x.patch.content]));
+  assert.equal(tagged[30], '#SideProject #TechNews #Reading\nAI news');
+  assert.equal(tagged[31], '#TechNews #Reading\nChip news');
+  assert.equal(tagged[32], '#Reading\nFed news #TechNews');
+
+  // 3. Remove the tag again from the same (kept) selection.
+  await page.waitForFunction(() => state.sel.size === 3 && !document.querySelector('#batch-dialog[open]'));
+  await page.click('[data-batch="removetag"]');
+  await answer('Reading');
+  await page.waitForFunction(() => window.__WRITES.filter(w => w.op === 'update' && w.patch.content && !w.patch.content.includes('#Reading')).length >= 3);
+
+  // 4. Move them to Dec 1, keeping each time of day.
+  await page.click('[data-batch="move"]');
+  await answer('2026-12-01');
+  await page.waitForFunction(() => window.__WRITES.filter(w => w.patch?.created_at).length === 3);
+  const moved = (await writes()).filter(x => x.patch?.created_at);
+  for (const x of moved) assert.equal(new Date(x.patch.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' }), '2026-12-01');
+  assert.equal(new Date(moved.find(x => x.ids[0] === 32).patch.created_at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei' }), '09:30:00');
+
+  // 5. Still in select mode (selection cleared after the move): select all matching again and merge.
+  await page.waitForFunction(() => state.selecting && state.sel.size === 0 && document.getElementById('sel-all-matching'));
+  await page.click('#sel-all-matching');
+  await page.waitForFunction(() => state.sel.size === 3);
+  await page.click('[data-batch="merge"]');
+  await page.waitForFunction(() => window.__WRITES.some(w => w.op === 'delete'));
+  const del = (await writes()).find(x => x.op === 'delete');
+  assert.equal(del.ids.length, 2, 'two merged into the oldest');
+  const merged = (await writes()).filter(x => x.op === 'update' && x.patch.content?.includes('---')).pop();
+  assert.equal(merged.patch.content.split('\n\n---\n\n').length, 3);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('recap view renders stats and categories', { skip }, async () => {
   const { page, errors } = await open('index.html');
   await page.waitForSelector('[data-view=recap]');
