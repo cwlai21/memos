@@ -124,6 +124,13 @@ test('week view: day groups, categories, hidden category tag, upcoming, pinned',
   assert.match(info.tennisBody, /data-tag="FlexTennis"/, 'sub-tag kept');
   assert.deepEqual(info.subTags.sort(), ['FlexTennis', 'NBACup'], 'learned sub-tags nest under categories');
   assert.deepEqual(info.unsorted, ['羽球']);
+  // Filtering by a categorized tag: the chip uses the category color like the sidebar's selected tag.
+  await page.evaluate(() => setFilter({ tag: 'FlexTennis' }));
+  await page.waitForSelector('.chip.filter-tag');
+  const chip = await page.$eval('.chip.filter-tag', el => ({ solid: el.classList.contains('solid'), bg: getComputedStyle(el).backgroundColor }));
+  const side = await page.$eval('#cat-list .sub-tag.active .sub-chip', el => getComputedStyle(el).backgroundColor);
+  assert.ok(chip.solid, 'categorized tag chip is solid');
+  assert.equal(chip.bg, side, 'filter chip color matches the selected sidebar tag');
   assert.equal(info.sections[0], '⏰ Upcoming');
   assert.equal(info.sections[1], '📌 Pinned');
   assert.match(info.reminder, /Fri, Dec 11, 09:00/);
@@ -255,6 +262,7 @@ test('batch: select a day, archive; select all matching a tag, add/remove tag, m
   // 2. Filter by #TechNews, select all matching (incl. ones outside this week), add a tag.
   // (in select mode a tap selects, so set the filter the way the sidebar does)
   await page.evaluate(() => setFilter({ tag: 'TechNews' }));
+  assert.equal(await page.$eval('.chip.filter-tag', el => el.classList.contains('solid')), false, 'uncategorized tag chip stays default');
   await page.waitForSelector('#sel-all-matching');
   await page.click('#sel-all-matching');
   await page.waitForFunction(() => state.sel.size === 3);

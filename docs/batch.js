@@ -107,7 +107,10 @@ function askBatch({ title, type = 'text', value = '', placeholder = '', options 
     input.type = type;
     input.value = value;
     input.placeholder = placeholder;
-    $('bd-options').innerHTML = options.map(o => `<button type="button" class="chip" data-opt="${escapeHtml(o)}">#${escapeHtml(o)}</button>`).join('');
+    $('bd-options').innerHTML = options.map(o => {
+      const c = categoryForTag(o, state.cats);
+      return `<button type="button" class="chip" data-opt="${escapeHtml(o)}" ${c ? `style="--cat: var(--cat-${c.color})"` : ''}>#${escapeHtml(o)}</button>`;
+    }).join('');
     const done = v => { dlg.close(); dlg.onclose = null; resolve(v); };
     $('bd-options').onclick = e => { const o = e.target.closest('[data-opt]'); if (o) input.value = o.dataset.opt; };
     $('bd-cancel').onclick = () => done(null);

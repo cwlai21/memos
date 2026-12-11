@@ -491,3 +491,6 @@ body.batching .main { padding-bottom: 110px; }
 /* Keep the toast clear of the batch action bar. */
 body.batching .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
 @media (max-width: 760px) { body.batching .toast { bottom: calc(130px + env(safe-area-inset-bottom)); } }
+
+/* Active tag filter chip matches the selected tag in the sidebar. */
+.chip.filter-tag.solid { background: var(--cat); color: var(--card); font-weight: 600; }

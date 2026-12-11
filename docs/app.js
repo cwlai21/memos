@@ -255,7 +255,11 @@ function renderFilterBar() {
   const chips = [];
   const cat = state.cats.find(c => c.id === state.cat);
   if (cat) chips.push(`<button class="chip" data-clear="cat" style="--cat: var(--cat-${cat.color})">${escapeHtml(cat.icon)} ${escapeHtml(cat.name)} ×</button>`);
-  if (state.tag) chips.push(`<button class="chip" data-clear="tag">#${escapeHtml(state.tag)} ×</button>`);
+  if (state.tag) {
+    // Same look as the selected tag in the sidebar: solid, in its category's color.
+    const tc = categoryForTag(state.tag, state.cats);
+    chips.push(`<button class="chip filter-tag ${tc ? 'solid' : ''}" data-clear="tag" ${tc ? `style="--cat: var(--cat-${tc.color})"` : ''}>#${escapeHtml(state.tag)} ×</button>`);
+  }
   if (state.date) chips.push(`<button class="chip" data-clear="date">${state.date} ×</button>`);
   $('filter-bar').innerHTML = chips.join('');
   $('filter-bar').classList.toggle('hidden', !chips.length);
