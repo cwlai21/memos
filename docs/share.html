@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex" />
   <title>Memos Recap</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="style.css?v=202612110945" />
+  <link rel="stylesheet" href="style.css?v=202612110949" />
 </head>
 <body>
   <main id="page" class="share-page">
@@ -16,16 +16,18 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
-  <script src="config.js?v=202612110945"></script>
-  <script src="common.js?v=202612110945"></script>
+  <script src="config.js?v=202612110949"></script>
+  <script src="common.js?v=202612110949"></script>
+  <script src="lightbox.js?v=202612110949"></script>
   <script>
     const page = document.getElementById('page');
     const fail = msg => { page.innerHTML = `<p class="empty">${escapeHtml(msg)}</p>`; };
 
     function attachments(list) {
       if (!list.length) return '';
-      return `<div class="attachments">${list.map(a => a.type.startsWith('image/')
-        ? `<div class="att"><a href="${escapeHtml(a.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url)}" alt="${escapeHtml(a.name)}" loading="lazy" /></a></div>`
+      const photos = list.filter(a => a.type.startsWith('image/')).length;
+      return `<div class="attachments ${photos === 1 ? 'one-photo' : ''}">${list.map(a => a.type.startsWith('image/')
+        ? `<div class="att"><a class="img-link" href="${escapeHtml(a.url)}" target="_blank" rel="noopener"><img src="${escapeHtml(a.url)}" alt="${escapeHtml(a.name)}" loading="lazy" /></a></div>`
         : `<div class="att file"><a href="${escapeHtml(a.url)}" target="_blank" rel="noopener">📄 ${escapeHtml(a.name)}</a></div>`
       ).join('')}</div>`;
     }

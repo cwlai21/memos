@@ -59,7 +59,10 @@
         return { data: F.sharedRecap ? [F.sharedRecap] : [], error: null };
       },
       storage: { from: () => ({
-        createSignedUrls: async paths => ({ data: paths.map(p => ({ path: p, signedUrl: `data:image/gif;base64,R0lGODlhAQABAAAAACw=` })), error: null }),
+        // Paths containing "big" get a 2400×1600 picture (for zoom tests); others a 1×1 gif.
+        createSignedUrls: async paths => ({ data: paths.map(p => ({ path: p, signedUrl: /big/.test(p)
+          ? 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1600"><rect width="2400" height="1600" fill="#3b82f6"/><text x="40" y="200" font-size="160" fill="#fff">${p}</text></svg>`)
+          : `data:image/gif;base64,R0lGODlhAQABAAAAACw=#${encodeURIComponent(p)}` })), error: null }),
         upload: async () => ({ error: null }),
         remove: async () => ({ error: null }),
       }) },

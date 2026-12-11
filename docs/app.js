@@ -107,11 +107,14 @@ async function signUrls(paths) {
 
 function attachmentsHtml(list, editable = false) {
   if (!list || !list.length) return '';
-  return `<div class="attachments">${list.map((a, i) => {
+  // One photo: shown at its own shape (no cropping). Several: a grid of tiles.
+  const photos = list.filter(a => a.type.startsWith('image/')).length;
+  return `<div class="attachments ${photos === 1 ? 'one-photo' : ''}">${list.map((a, i) => {
     const url = state.urlCache[a.path]?.url || '#';
     const remove = editable ? `<button type="button" class="att-remove" data-idx="${i}" aria-label="Remove">×</button>` : '';
     if (a.type.startsWith('image/')) {
-      return `<div class="att"><a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${escapeHtml(a.name)}" loading="lazy" /></a>${remove}</div>`;
+      // Tap opens the in-page viewer (lightbox.js); the href is only a fallback.
+      return `<div class="att"><a class="img-link" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${escapeHtml(a.name)}" loading="lazy" decoding="async" /></a>${remove}</div>`;
     }
     return `<div class="att file"><a href="${url}" target="_blank" rel="noopener">📄 ${escapeHtml(a.name)}</a>${remove}</div>`;
   }).join('')}</div>`;

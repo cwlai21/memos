@@ -494,3 +494,35 @@ body.batching .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
 
 /* Active tag filter chip matches the selected tag in the sidebar. */
 .chip.filter-tag.solid { background: var(--cat); color: var(--card); font-weight: 600; }
+
+/* ---- Photos ---- */
+.attachments { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.att img { image-rendering: auto; cursor: zoom-in; }
+/* A single photo keeps its own shape instead of a cropped square. */
+.attachments.one-photo { display: block; }
+.attachments.one-photo .att:not(.file) { display: inline-block; max-width: 100%; }
+.attachments.one-photo .att img {
+  width: auto; height: auto; max-width: 100%; max-height: 420px; aspect-ratio: auto; object-fit: contain;
+  background: var(--hover);
+}
+.attachments.one-photo .att.file { display: block; margin-top: 6px; }
+
+/* ---- Photo viewer ---- */
+body.lb-open { overflow: hidden; }
+.lb { position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, .94); }
+.lb-stage { position: absolute; inset: 0; overflow: auto; display: flex; align-items: center; justify-content: center; overscroll-behavior: contain; }
+.lb-img { max-width: 100vw; max-height: 100vh; max-height: 100dvh; object-fit: contain; cursor: zoom-in; user-select: none; -webkit-user-select: none; }
+.lb.zoomed .lb-stage { display: block; }
+.lb.zoomed .lb-img { max-width: none; max-height: none; cursor: zoom-out; }
+.lb-btn {
+  position: absolute; border: none; color: #fff; background: rgba(255, 255, 255, .14); border-radius: 50%;
+  width: 44px; height: 44px; font-size: 26px; line-height: 1; display: flex; align-items: center; justify-content: center;
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.lb-btn:hover { background: rgba(255, 255, 255, .26); }
+.lb-close { top: calc(12px + env(safe-area-inset-top)); right: 12px; font-size: 30px; }
+.lb-prev, .lb-next { top: 50%; transform: translateY(-50%); }
+.lb-prev { left: 12px; } .lb-next { right: 12px; }
+.lb.single .lb-prev, .lb.single .lb-next, .lb.zoomed .lb-prev, .lb.zoomed .lb-next { display: none; }
+.lb-count { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); color: #ddd; font-size: 14px; }
+@media (max-width: 760px) { .lb-prev, .lb-next { display: none; } }   /* swipe instead */

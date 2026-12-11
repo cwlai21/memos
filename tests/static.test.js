@@ -32,9 +32,10 @@ test('pages reference existing local files, all version-stamped with one stamp',
 
 test('every app script is loaded by index.html', () => {
   const html = read('docs/index.html');
-  for (const f of ['config.js', 'common.js', 'app.js', 'categories.js', 'reminders.js', 'batch.js', 'recap.js']) {
+  for (const f of ['config.js', 'common.js', 'app.js', 'categories.js', 'reminders.js', 'batch.js', 'lightbox.js', 'recap.js']) {
     assert.match(html, new RegExp(`src="${f.replace('.', '\\.')}`), `${f} not loaded`);
   }
+  assert.match(read('docs/share.html'), /src="lightbox\.js/, 'share page needs the photo viewer');
   // app.js boots on DOMContentLoaded, so later scripts' functions exist by then.
   assert.match(read('docs/app.js'), /addEventListener\('DOMContentLoaded'/);
 });

@@ -302,6 +302,54 @@ test('batch: select a day, archive; select all matching a tag, add/remove tag, m
   await page.close();
 });
 
+test('photos: one photo keeps its shape; tap opens the in-page viewer (no new tab), zoom, next, close', { skip }, async () => {
+  const img = (path, name) => ({ path, name, type: 'image/png' });
+  const data = { ...DATA, memos: [...DATA.memos,
+    memo(40, 'One wide screenshot', [], at(9, 10), { attachments: [img('u1/big-wide.png', 'wide.png')] }),
+    memo(41, 'Two photos', [], at(9, 11), { attachments: [img('u1/a.png', 'a.png'), img('u1/big-b.png', 'b.png')] }),
+  ] };
+  const { page, errors } = await open('index.html', data);
+  await page.waitForSelector('.memo[data-id="40"] img');
+  await page.waitForFunction(() => document.querySelector('.memo[data-id="40"] img').complete);
+  const one = await page.$eval('.memo[data-id="40"] .attachments', el => {
+    const r = el.querySelector('img').getBoundingClientRect();
+    return { single: el.classList.contains('one-photo'), ratio: r.width / r.height };
+  });
+  assert.ok(one.single, 'single photo layout');
+  assert.ok(Math.abs(one.ratio - 1.5) < 0.05, `single photo keeps 3:2 shape (got ${one.ratio.toFixed(2)})`);
+  assert.equal(await page.$eval('.memo[data-id="41"] .attachments', el => el.classList.contains('one-photo')), false);
+
+  const tabsBefore = (await browser.pages()).length;
+  await page.click('.memo[data-id="41"] .att:nth-child(2) a.img-link');
+  await page.waitForSelector('.lb:not(.hidden)');
+  assert.equal((await browser.pages()).length, tabsBefore, 'no new tab opened');
+  assert.equal(await page.$eval('.lb-count', el => el.textContent), '2 / 2');
+  assert.match(await page.$eval('.lb-img', el => el.src), /big-b/);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.$eval('.lb-count', el => el.textContent), '1 / 2');
+  await page.keyboard.press('ArrowLeft');
+
+  // Tap the photo to zoom to full size, tap again to fit.
+  await page.waitForFunction(() => document.querySelector('.lb-img').complete && document.querySelector('.lb-img').naturalWidth === 2400);
+  await page.click('.lb-img');
+  assert.ok(await page.$eval('.lb', el => el.classList.contains('zoomed')), 'zoomed in');
+  assert.equal(await page.$eval('.lb-img', el => Math.round(el.getBoundingClientRect().width)), 2400, 'shown at real size');
+  await page.click('.lb-img');
+  assert.equal(await page.$eval('.lb', el => el.classList.contains('zoomed')), false, 'zoomed out');
+
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.lb.hidden');
+  assert.equal(await page.evaluate(() => document.body.classList.contains('lb-open')), false, 'page scroll restored');
+
+  // In select mode a photo tap selects the memo instead.
+  await page.click('#sel-start');
+  await page.click('.memo[data-id="40"] a.img-link');
+  assert.ok(await page.evaluate(() => state.sel.has(40)), 'photo tap selects in select mode');
+  assert.ok(await page.$eval('.lb', el => el.classList.contains('hidden')), 'viewer stays closed');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('recap view renders stats and categories', { skip }, async () => {
   const { page, errors } = await open('index.html');
   await page.waitForSelector('[data-view=recap]');

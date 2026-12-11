@@ -253,7 +253,7 @@ function wireBatch() {
       toggleSel(ids, !ids.every(id => state.sel.has(id)));
     } else {
       const card = e.target.closest('.memo[data-id]');
-      if (!card || e.target.closest('a')) return;
+      if (!card || (e.target.closest('a') && !e.target.closest('a.img-link'))) return;   // photo tap selects too
       toggleSel([+card.dataset.id]);
     }
     e.preventDefault();
