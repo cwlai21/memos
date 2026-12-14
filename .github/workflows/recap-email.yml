@@ -30,6 +30,8 @@ jobs:
           cache-dependency-path: scripts/package-lock.json
       - run: npm ci
         working-directory: scripts
+      - name: Install Claude Code (summary runs on the Claude subscription)
+        run: npm install -g @anthropic-ai/claude-code
       - run: node recap-email.js
         working-directory: scripts
         env:
@@ -40,6 +42,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           RECAP_TO: ${{ secrets.RECAP_TO }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       # GitHub pauses scheduled workflows after 60 days without commits; re-enabling resets that.
       - name: Keepalive
         if: always()

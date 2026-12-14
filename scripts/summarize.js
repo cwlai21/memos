@@ -92,4 +92,56 @@ async function summarize(memos, cats, label, client) {
   return normalize(response.parsed_output, memos);
 }
 
-module.exports = { summarize, buildPrompt, normalize, AREAS, SYSTEM, MODEL };
+// ---- Same summary via Claude Code on the user's Claude subscription (no API fees).
+// In GitHub Actions: CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token` (Pro/Max plan).
+
+// The JSON Schema Claude Code validates against (same shape as the API path).
+const SUMMARY_JSON_SCHEMA = betaZodOutputFormat(SummarySchema).schema;
+
+function claudeCodeArgs() {
+  return [
+    '-p', '--model', MODEL,
+    '--tools', '',                       // no tools: it only reads the prompt and answers
+    '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence',
+    '--system-prompt', SYSTEM,
+    '--output-format', 'json',
+    '--json-schema', JSON.stringify(SUMMARY_JSON_SCHEMA),
+  ];
+}
+
+// Runs `claude` with the prompt on stdin; resolves to stdout.
+function runClaude(args, input, env) {
+  const { spawn } = require('child_process');
+  return new Promise((resolve, reject) => {
+    const child = spawn('claude', args, { env, timeout: 10 * 60e3 });
+    let out = '', err = '';
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { err += d; });
+    child.on('error', reject);
+    child.on('close', code => (code === 0 ? resolve(out) : reject(Object.assign(new Error(`claude exited with ${code}`), { stdout: out, stderr: err }))));
+    child.stdin.end(input);
+  });
+}
+
+async function summarizeWithClaudeCode(memos, cats, label, run = runClaude) {
+  if (!memos.length) return null;
+  // An API key would take precedence over the subscription login, so drop it.
+  const env = { ...process.env };
+  delete env.ANTHROPIC_API_KEY;
+  delete env.ANTHROPIC_AUTH_TOKEN;
+  let stdout;
+  try {
+    stdout = await run(claudeCodeArgs(), buildPrompt(memos, cats, label), env);
+  } catch (e) {
+    stdout = e.stdout || '';
+    if (!stdout) throw e;
+  }
+  let out;
+  try { out = JSON.parse(stdout); } catch { console.log('Claude Code returned non-JSON output.'); return null; }
+  console.log(`Summary via Claude Code: is_error=${out.is_error}, turns=${out.num_turns}${out.api_error_status ? `, api_error=${out.api_error_status}` : ''}.`);
+  if (out.is_error || !out.structured_output) return null;
+  const parsed = SummarySchema.safeParse(out.structured_output);
+  return parsed.success ? normalize(parsed.data, memos) : null;
+}
+
+module.exports = { summarize, summarizeWithClaudeCode, claudeCodeArgs, buildPrompt, normalize, AREAS, SYSTEM, MODEL, SUMMARY_JSON_SCHEMA };

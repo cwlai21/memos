@@ -141,3 +141,28 @@ test('summarize() request: Opus 5.5, structured output, fallbacks; refusal → n
   assert.equal(await sum.summarize(memos, [], 'L', fake({ stop_reason: 'refusal', usage: { input_tokens: 1, output_tokens: 0 }, parsed_output: null })), null);
   assert.equal(await sum.summarize([], [], 'L', fake({})), null, 'no memos → no call');
 });
+
+test('summary via Claude Code: subscription login, no tools, schema, parsing', async () => {
+  const memos = [{ id: 1, content: 'Ran 5k', tags: [], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() }];
+  process.env.ANTHROPIC_API_KEY = 'sk-should-not-leak';
+  let call;
+  const runner = out => async (args, input, env) => { call = { args, input, env }; return JSON.stringify(out); };
+  const good = { is_error: false, num_turns: 1, structured_output: { overview: 'o', areas: [{ area: 'Sports', summary: 's', highlights: ['5k'] }], memo_areas: [{ id: 1, area: 'Sports' }] } };
+  const res = await sum.summarizeWithClaudeCode(memos, [], 'L', runner(good));
+  delete process.env.ANTHROPIC_API_KEY;
+
+  const arg = k => call.args[call.args.indexOf(k) + 1];
+  assert.equal(arg('--model'), 'claude-opus-5-5');
+  assert.equal(arg('--tools'), '', 'all tools disabled');
+  assert.equal(arg('--output-format'), 'json');
+  assert.ok(call.args.includes('-p') && call.args.includes('--no-session-persistence'));
+  const schema = JSON.parse(arg('--json-schema'));
+  assert.deepEqual(schema.required.sort(), ['areas', 'memo_areas', 'overview']);
+  assert.match(call.input, /<memo id="1">/);
+  assert.equal(call.env.ANTHROPIC_API_KEY, undefined, 'API key removed so the subscription login is used');
+  assert.deepEqual(res.areas, [{ area: 'Sports', count: 1, summary: 's', highlights: ['5k'] }]);
+
+  assert.equal(await sum.summarizeWithClaudeCode(memos, [], 'L', runner({ is_error: true, result: 'limit reached' })), null);
+  assert.equal(await sum.summarizeWithClaudeCode(memos, [], 'L', runner({ is_error: false, structured_output: { overview: 1 } })), null, 'invalid shape rejected');
+  assert.equal(await sum.summarizeWithClaudeCode(memos, [], 'L', async () => 'not json'), null);
+});

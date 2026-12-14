@@ -29,8 +29,9 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
 
 ## Automations (GitHub Actions)
 - **Bi-weekly recap email** — Claude (claude-opus-5-5, structured output) summarizes the two weeks into
-  Sports / Work / Language learning / Others; needs the `ANTHROPIC_API_KEY` secret (without it, a plain
-  per-category list is sent).  (`.github/workflows/recap-email.yml`): runs Sundays 20:00 Taipei, sends every
+  Sports / Work / Language learning / Others; uses the Claude **subscription** via Claude Code when the
+  `CLAUDE_CODE_OAUTH_TOKEN` secret is set (from `claude setup-token`), else the API with `ANTHROPIC_API_KEY`;
+  with neither, a plain per-category list is sent.  (`.github/workflows/recap-email.yml`): runs Sundays 20:00 Taipei, sends every
   other week starting 2026-12-13. Needs repo secrets `MEMOS_EMAIL`, `MEMOS_PASSWORD` (your Memos login),
   `GMAIL_USER`, `GMAIL_APP_PASSWORD` (a Google app password), optional `RECAP_TO`.
   Run it now: Actions → Bi-weekly recap email → Run workflow.

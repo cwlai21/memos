@@ -13,7 +13,7 @@ const nodemailer = require('nodemailer');
 globalThis.marked = marked;
 globalThis.DOMPurify = { sanitize: html => html };   // your own content, to your own inbox
 const { escapeHtml, computeRecap, localDateStr, CAT_COLORS, categoryFor, expandCategories, plainText } = require('../docs/common.js');
-const { summarize } = require('./summarize.js');
+const { summarize, summarizeWithClaudeCode } = require('./summarize.js');
 
 const env = (k, d) => process.env[k] || d;
 const APP_URL = env('APP_URL', 'https://cwlai21.github.io/memos/');
@@ -189,19 +189,23 @@ async function main() {
     if (data.length < 1000) break;
   }
   const cats = expandCategories(auth.user.user_metadata?.categories || [], tagRows);
-  // AI summary (skipped without an API key; any failure falls back to the plain list).
+  // AI summary: Claude Code on the Claude subscription if CLAUDE_CODE_OAUTH_TOKEN is set,
+  // else the API if ANTHROPIC_API_KEY is set; any failure falls back to the plain list.
   let summary = null;
-  if (env('ANTHROPIC_API_KEY')) {
-    try {
+  const fmtD = d => d.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
+  const period = `${fmtD(start)} – ${fmtD(new Date(end - 1))}`;
+  try {
+    if (env('CLAUDE_CODE_OAUTH_TOKEN')) {
+      summary = await summarizeWithClaudeCode(memos, cats, period);
+    } else if (env('ANTHROPIC_API_KEY')) {
       const Anthropic = require('@anthropic-ai/sdk');
-      const fmt = d => d.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
-      summary = await summarize(memos, cats, `${fmt(start)} – ${fmt(new Date(end - 1))}`, new Anthropic());
-      if (!summary) console.log('No AI summary (refusal or unparseable output); sending the plain list.');
-    } catch (e) {
-      console.error(`AI summary failed (${e.status || e.name}); sending the plain list.`);
+      summary = await summarize(memos, cats, period, new Anthropic());
+    } else {
+      console.log('No CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY; sending the plain list.');
     }
-  } else {
-    console.log('ANTHROPIC_API_KEY not set; sending the plain list.');
+    if (!summary && memos.length && (env('CLAUDE_CODE_OAUTH_TOKEN') || env('ANTHROPIC_API_KEY'))) console.log('No AI summary; sending the plain list.');
+  } catch (e) {
+    console.error(`AI summary failed (${e.status || e.message}); sending the plain list.`);
   }
   const mail = buildEmail(memos, start, end, urls, cats, summary);
   if (env('RECAP_DRY_RUN') === 'true') {
