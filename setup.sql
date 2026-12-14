@@ -170,3 +170,8 @@ select cron.schedule('memos-reminders', '* * * * *', 'select public.check_due_re
 -- Sundays 12:00 UTC = 20:00 Taipei; the job itself only sends every other week.
 select cron.schedule('memos-recap', '0 12 * * 0',
   $$select public.dispatch_github_workflow('recap-email.yml', '{"force": "false"}')$$);
+
+-- Keep the scheduler's logs small: the every-minute job adds a run record each time.
+select cron.schedule('memos-cleanup', '30 3 * * *', $$
+  delete from cron.job_run_details where end_time < now() - interval '3 days';
+$$);

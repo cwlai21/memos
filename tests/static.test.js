@@ -54,6 +54,7 @@ test('setup.sql keeps row-level security on every table and the attachments buck
     assert.match(sql, new RegExp(`revoke all on function ${fn} from public, anon, authenticated`), `${fn} must be revoked from API roles`);
   }
   assert.match(sql, /alter table cron_state enable row level security/);
+  assert.match(sql, /delete from cron\.job_run_details/, 'scheduler logs must be purged (free-tier DB size)');
   assert.doesNotMatch(sql, /github_pat_[A-Za-z0-9]/, 'never commit the token itself');
 });
 
