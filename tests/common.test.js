@@ -90,6 +90,7 @@ test('toggleTask flips the nth task outside code blocks', () => {
 test('countTasks and plainText', () => {
   assert.deepEqual(c.countTasks('- [ ] a\n- [x] b\n- [X] c\n```\n- [ ] d\n```'), { open: 1, done: 2 });
   assert.equal(c.plainText('# Title\n**bold** [link](http://x)\n- [ ] task\n- [x] done'), 'Title\nbold link\n☐ task\n☑ done');
+  assert.equal(c.plainText('use copy_from_user and _emphasis_ or __strong__'), 'use copy_from_user and emphasis or strong');
 });
 
 test('periodRange: weeks start Monday, months and years, offsets', () => {

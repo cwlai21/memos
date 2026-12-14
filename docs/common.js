@@ -115,7 +115,8 @@ function plainText(text) {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*(?:[-*+]|\d+\.)\s+\[( |x|X)\]\s*/gm, m => (/\[ \]/.test(m) ? '☐ ' : '☑ '))
     .replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+)/gm, '')
-    .replace(/[*_~`]+/g, '')
+    .replace(/[*~`]+/g, '')
+    .replace(/(^|\s)_+(?=\S)/gm, '$1').replace(/(\S)_+(?=\s|$)/gm, '$1')   // _emphasis_, but keep copy_from_user
     .replace(/\n{2,}/g, '\n')
     .trim();
 }
