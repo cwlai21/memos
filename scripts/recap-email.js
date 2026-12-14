@@ -12,7 +12,8 @@ const nodemailer = require('nodemailer');
 
 globalThis.marked = marked;
 globalThis.DOMPurify = { sanitize: html => html };   // your own content, to your own inbox
-const { escapeHtml, renderMemoBody, computeRecap, localDateStr, WEEKDAYS, CAT_COLORS, categoryFor, categoryForTag, expandCategories } = require('../docs/common.js');
+const { escapeHtml, computeRecap, localDateStr, CAT_COLORS, categoryFor, expandCategories, plainText } = require('../docs/common.js');
+const { summarize } = require('./summarize.js');
 
 const env = (k, d) => process.env[k] || d;
 const APP_URL = env('APP_URL', 'https://cwlai21.github.io/memos/');
@@ -62,56 +63,56 @@ function openTaskLines(memos) {
 }
 
 const catHex = c => (CAT_COLORS[c.color] || CAT_COLORS.gray)[0];
-const tint = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
-const unescapeHtml = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const AREA_STYLE = {
+  'Sports':            { icon: '🏃', hex: '#16a34a' },
+  'Work':              { icon: '💼', hex: '#ea580c' },
+  'Language learning': { icon: '🗣', hex: '#2563eb' },
+  'Others':            { icon: '📌', hex: '#57534e' },
+};
 
-// Email clients ignore CSS variables, so color #tags inline.
-function colorTags(html, cats, memoCat) {
-  return html.replace(/<span class="tag" data-tag="([^"]*)">/g, (m, tag) => {
-    const cat = memoCat || categoryForTag(unescapeHtml(tag), cats);
-    return cat ? `<span class="tag" style="background:${tint(catHex(cat), 0.14)};color:${catHex(cat)}">` : m;
-  });
-}
-
-function buildEmail(memos, start, end, urls, cats = []) {
+// summary: { overview, areas:[{area,count,summary,highlights}] } from summarize.js, or null
+// (no API key / refusal / error) → a compact by-category list instead of prose.
+function buildEmail(memos, start, end, urls, cats = [], summary = null) {
   const r = computeRecap(memos, cats);
   const last = new Date(end - 1);
   const fmt = d => d.toLocaleDateString('en', { month: 'short', day: 'numeric' });
   const label = `${fmt(start)} – ${fmt(last)}, ${last.getFullYear()}`;
   const tasks = openTaskLines(memos);
-  const maxWd = Math.max(1, ...r.weekdays);
-
+  const card = (inner, edge = '') => `<div style="background:#fff;border:1px solid #e7e5e4;${edge ? `border-left:4px solid ${edge};` : ''}border-radius:12px;padding:14px 16px;margin:0 0 10px">${inner}</div>`;
   const tile = (v, l) => `<td style="background:#fff;border:1px solid #e7e5e4;border-radius:12px;padding:12px 14px;width:25%">
       <div style="font-size:24px;font-weight:700;color:#16a34a">${v}</div><div style="font-size:12px;color:#71717a">${l}</div></td>`;
 
-  const memoHtml = m => {
-    const cat = categoryFor(m.tags, cats);
-    const edge = cat ? `border-left:4px solid ${catHex(cat)};` : '';
-    const badge = cat ? `<span style="color:${catHex(cat)};font-weight:600">${escapeHtml(cat.icon || '')} ${escapeHtml(cat.name)}</span> · ` : '';
-    return `
-    <div style="background:#fff;border:1px solid #e7e5e4;${edge}border-radius:12px;padding:12px 16px;margin:0 0 10px">
-      <div style="font-size:12px;color:#71717a;margin-bottom:4px">${badge}${new Date(m.created_at).toLocaleString('en', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-      <div class="md">${colorTags(renderMemoBody(m.content, cat), cats, cat)}</div>
-      ${m.attachments.length ? `<div>${m.attachments.map(a => {
-        const u = urls[a.path];
-        if (!u) return '';
-        return a.type.startsWith('image/')
-          ? `<a href="${u}"><img src="${u}" alt="${escapeHtml(a.name)}" width="140" style="width:140px;height:140px;object-fit:cover;border-radius:8px;margin:6px 6px 0 0;border:1px solid #e7e5e4" /></a>`
-          : `<div style="margin-top:6px"><a href="${u}" style="color:#16a34a">📄 ${escapeHtml(a.name)}</a></div>`;
-      }).join('')}</div>` : ''}
-    </div>`;
-  };
+  let body;
+  if (summary) {
+    body = (summary.overview ? card(`<div style="font-size:16px">${escapeHtml(summary.overview)}</div>`) : '') +
+      summary.areas.map(a => {
+        const st = AREA_STYLE[a.area] || AREA_STYLE.Others;
+        return card(`
+          <div style="font-weight:700;color:${st.hex};font-size:15px;margin-bottom:4px">${st.icon} ${escapeHtml(a.area)}
+            <span style="color:#a1a1aa;font-weight:500;font-size:13px">· ${a.count} memo${a.count === 1 ? '' : 's'}</span></div>
+          ${a.summary ? `<div>${escapeHtml(a.summary)}</div>` : ''}
+          ${a.highlights.length ? `<ul style="margin:6px 0 0;padding-left:1.2em">${a.highlights.map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ul>` : ''}`, st.hex);
+      }).join('');
+  } else {
+    // No AI summary: one line per memo, grouped by category.
+    const groups = new Map();
+    for (const m of memos.slice().sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+      const cat = categoryFor(m.tags, cats);
+      const k = cat ? cat.id : '';
+      if (!groups.has(k)) groups.set(k, { cat, items: [] });
+      groups.get(k).items.push(m);
+    }
+    body = [...groups.values()].map(({ cat, items }) => card(`
+      <div style="font-weight:700;color:${cat ? catHex(cat) : '#57534e'};margin-bottom:4px">${cat ? `${escapeHtml(cat.icon || '')} ${escapeHtml(cat.name)}` : '📌 Other'}
+        <span style="color:#a1a1aa;font-weight:500;font-size:13px">· ${items.length}</span></div>
+      <ul style="margin:0;padding-left:1.2em">${items.slice(0, 8).map(m => {
+        const line = (plainText(m.content).split('\n').map(l => l.replace(/^(\s*#[\p{L}\p{N}_\-\/]+)+\s*/u, '').trim()).find(Boolean) || '(photo)').slice(0, 90);
+        return `<li>${escapeHtml(line)} <span style="color:#a1a1aa;font-size:12px">${fmt(new Date(m.created_at))}</span></li>`;
+      }).join('')}${items.length > 8 ? `<li style="color:#a1a1aa">…${items.length - 8} more</li>` : ''}</ul>`, cat ? catHex(cat) : '#d6d3d1')).join('');
+  }
 
-  const shown = memos.slice(0, 100);
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8" />
-<style>
-  .md p{margin:0 0 .5em} .md ul,.md ol{margin:0 0 .5em;padding-left:1.3em}
-  .md pre{background:#f1f0ed;padding:8px 10px;border-radius:8px;overflow-x:auto}
-  .md code{background:#f1f0ed;padding:1px 4px;border-radius:4px}
-  .md blockquote{margin:0 0 .5em;padding-left:10px;border-left:3px solid #e7e5e4;color:#71717a}
-  .md img{max-width:100%} .md a{color:#16a34a}
-  .tag{background:#dcfce7;color:#166534;padding:0 5px;border-radius:5px}
-</style></head>
+  const photos = memos.flatMap(m => m.attachments.filter(a => a.type.startsWith('image/') && urls[a.path])).slice(0, 6);
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /></head>
 <body style="margin:0;background:#f7f6f3;font-family:-apple-system,BlinkMacSystemFont,'PingFang TC','Noto Sans TC','Segoe UI',sans-serif;color:#27272a;font-size:15px;line-height:1.6">
 <div style="max-width:640px;margin:0 auto;padding:20px 14px">
   <div style="background:#16a34a;color:#fff;border-radius:12px;padding:20px">
@@ -119,44 +120,25 @@ function buildEmail(memos, start, end, urls, cats = []) {
     <div style="font-size:24px;font-weight:700">${label}</div>
   </div>
 
-  <table role="presentation" cellspacing="8" style="width:100%;margin:6px -8px 0;border-collapse:separate"><tr>
+  <table role="presentation" cellspacing="8" style="width:100%;margin:6px -8px 6px;border-collapse:separate"><tr>
     ${tile(r.memos, 'memos')}${tile(r.activeDays, 'active days')}${tile(r.longestStreak, 'day streak')}${tile(r.photos, 'photos')}
   </tr></table>
 
   ${r.memos === 0 ? `<p style="text-align:center;color:#71717a;padding:20px 0">No memos in the last two weeks. <a href="${APP_URL}" style="color:#16a34a">Write one?</a></p>` : `
-  ${r.categories.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Categories</h3>
-    <table role="presentation" style="width:100%;border-collapse:collapse">${r.categories.map(c => `
-      <tr><td style="padding:3px 8px 3px 0;white-space:nowrap;width:1%">${escapeHtml(c.icon || '')} ${escapeHtml(c.name)}</td>
-        <td style="padding:3px 0"><div style="height:8px;background:#f1f0ed;border-radius:4px"><div style="height:8px;width:${Math.round((c.count / r.categories[0].count) * 100)}%;background:${catHex(c)};border-radius:4px"></div></div></td>
-        <td style="padding:3px 0 3px 8px;color:#71717a;font-size:13px;width:1%">${c.count}</td></tr>`).join('')}</table>` : ''}
-
-  ${r.tags.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Top tags</h3>
-    <div>${r.tags.slice(0, 10).map(([t, c]) => {
-      const cat = categoryForTag(t, cats);
-      const colors = cat ? `background:${tint(catHex(cat), 0.14)};color:${catHex(cat)}` : 'background:#dcfce7;color:#166534';
-      return `<span style="display:inline-block;${colors};border-radius:999px;padding:2px 10px;margin:0 6px 6px 0;font-size:13px">#${escapeHtml(t)} · ${c}</span>`;
-    }).join('')}</div>` : ''}
-
-  <h3 style="font-size:15px;margin:16px 0 8px">Busiest days</h3>
-  <table role="presentation" style="width:100%;border-collapse:collapse"><tr style="vertical-align:bottom;height:70px">
-    ${r.weekdays.map(n => `<td style="text-align:center;padding:0 4px"><div style="font-size:11px;color:#71717a">${n || ''}</div>
-      <div style="height:${Math.max(3, Math.round((n / maxWd) * 56))}px;background:${n ? '#4ade80' : '#e7e5e4'};border-radius:4px"></div></td>`).join('')}
-  </tr><tr>${WEEKDAYS.map(d => `<td style="text-align:center;font-size:12px;color:#71717a">${d}</td>`).join('')}</tr></table>
+  ${body}
 
   ${tasks.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Still open (${tasks.length})</h3>
-    <div style="background:#fff;border:1px solid #e7e5e4;border-radius:12px;padding:10px 16px">
-      ${tasks.slice(0, 30).map(t => `<div>☐ ${escapeHtml(t.text)} <span style="color:#a1a1aa;font-size:12px">${fmt(new Date(t.date))}</span></div>`).join('')}
-    </div>` : ''}
+    ${card(tasks.slice(0, 30).map(t => `<div>☐ ${escapeHtml(t.text)} <span style="color:#a1a1aa;font-size:12px">${fmt(new Date(t.date))}</span></div>`).join(''))}` : ''}
 
-  <h3 style="font-size:15px;margin:16px 0 8px">All memos</h3>
-  ${shown.map(memoHtml).join('')}
-  ${memos.length > shown.length ? `<p style="color:#71717a">…and ${memos.length - shown.length} more in the app.</p>` : ''}`}
+  ${photos.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Photos</h3>
+    <div>${photos.map(a => `<a href="${urls[a.path]}"><img src="${urls[a.path]}" alt="${escapeHtml(a.name)}" width="96" style="width:96px;height:96px;object-fit:cover;border-radius:8px;margin:0 6px 6px 0;border:1px solid #e7e5e4" /></a>`).join('')}</div>` : ''}`}
 
   <p style="text-align:center;margin-top:20px"><a href="${APP_URL}" style="background:#16a34a;color:#fff;text-decoration:none;padding:10px 20px;border-radius:8px;font-weight:600">Open Memos</a></p>
-  <p style="text-align:center;color:#a1a1aa;font-size:12px">Sent every other Sunday by your memos repo's GitHub Action. Photo links expire in 7 days.</p>
+  <p style="text-align:center;color:#a1a1aa;font-size:12px">${summary ? 'Summary written by Claude from your memos. ' : ''}Sent every other Sunday by your memos repo's GitHub Action.</p>
 </div></body></html>`;
 
   const text = `Your 2-week Memos recap (${label})\n${r.memos} memos · ${r.activeDays} active days · ${r.longestStreak}-day streak · ${r.photos} photo${r.photos === 1 ? "" : "s"}\n` +
+    (summary ? `\n${summary.overview}\n` + summary.areas.map(a => `\n${a.area.toUpperCase()} (${a.count})\n${a.summary}${a.highlights.map(h => `\n- ${h}`).join('')}`).join('\n') + '\n' : '') +
     (tasks.length ? `\nStill open:\n${tasks.slice(0, 30).map(t => `- ${t.text}`).join('\n')}\n` : '') + `\n${APP_URL}`;
 
   return { subject: `🗒 Memos recap · ${label}`, html, text, count: r.memos };
@@ -207,7 +189,21 @@ async function main() {
     if (data.length < 1000) break;
   }
   const cats = expandCategories(auth.user.user_metadata?.categories || [], tagRows);
-  const mail = buildEmail(memos, start, end, urls, cats);
+  // AI summary (skipped without an API key; any failure falls back to the plain list).
+  let summary = null;
+  if (env('ANTHROPIC_API_KEY')) {
+    try {
+      const Anthropic = require('@anthropic-ai/sdk');
+      const fmt = d => d.toLocaleDateString('en', { month: 'short', day: 'numeric', year: 'numeric' });
+      summary = await summarize(memos, cats, `${fmt(start)} – ${fmt(new Date(end - 1))}`, new Anthropic());
+      if (!summary) console.log('No AI summary (refusal or unparseable output); sending the plain list.');
+    } catch (e) {
+      console.error(`AI summary failed (${e.status || e.name}); sending the plain list.`);
+    }
+  } else {
+    console.log('ANTHROPIC_API_KEY not set; sending the plain list.');
+  }
+  const mail = buildEmail(memos, start, end, urls, cats, summary);
   if (env('RECAP_DRY_RUN') === 'true') {
     fs.writeFileSync('recap-preview.html', mail.html);
     console.log(`Dry run: wrote recap-preview.html (${mail.count} memos).`);

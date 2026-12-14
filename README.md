@@ -28,7 +28,9 @@ A personal, Memos-style note timeline. Static site on GitHub Pages, data in Supa
   links can be revoked from the Recap page. Photos in shared links use signed URLs valid for 1 year.
 
 ## Automations (GitHub Actions)
-- **Bi-weekly recap email** (`.github/workflows/recap-email.yml`): runs Sundays 20:00 Taipei, sends every
+- **Bi-weekly recap email** — Claude (claude-opus-5-5, structured output) summarizes the two weeks into
+  Sports / Work / Language learning / Others; needs the `ANTHROPIC_API_KEY` secret (without it, a plain
+  per-category list is sent).  (`.github/workflows/recap-email.yml`): runs Sundays 20:00 Taipei, sends every
   other week starting 2026-12-13. Needs repo secrets `MEMOS_EMAIL`, `MEMOS_PASSWORD` (your Memos login),
   `GMAIL_USER`, `GMAIL_APP_PASSWORD` (a Google app password), optional `RECAP_TO`.
   Run it now: Actions → Bi-weekly recap email → Run workflow.

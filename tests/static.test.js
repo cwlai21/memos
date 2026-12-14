@@ -71,7 +71,7 @@ test('no secret keys committed; config uses the publishable key', () => {
 });
 
 test('Action scripts never log memo content (repo and logs are public)', () => {
-  for (const f of ['scripts/recap-email.js', 'scripts/reminders.js']) {
+  for (const f of ['scripts/recap-email.js', 'scripts/reminders.js', 'scripts/summarize.js']) {
     for (const line of read(f).split('\n').filter(l => /console\.(log|error)/.test(l))) {
       assert.doesNotMatch(line, /\b(m|mail|memo|row|r)\.(content|html|text|subject)\b|plainText\(|renderM/, `${f} may log memo content: ${line.trim()}`);
     }

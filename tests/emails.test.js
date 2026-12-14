@@ -31,19 +31,37 @@ test('recap catch-up: send once per biweekly slot, even when the run is late', (
   assert.equal(recap.shouldSend(t('2026-12-27T20:02:00'), t('2026-12-13T20:01:00')), true, 'next slot');
 });
 
-test('recap email: subject, stats, category colors, no leading category tag', () => {
+test('recap email without AI summary: one line per memo, grouped by category', () => {
   const memos = [
-    { content: '#Tennis #FlexTennis\nRain delay\n- [ ] restring', tags: ['Tennis', 'FlexTennis'], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() },
-    { content: 'Plain', tags: [], attachments: [], created_at: new Date('2026-12-10T10:00:00').toISOString() },
+    { id: 1, content: '#Tennis #FlexTennis\nRain delay\n- [ ] restring', tags: ['Tennis', 'FlexTennis'], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() },
+    { id: 2, content: 'Plain <b>note</b>', tags: [], attachments: [], created_at: new Date('2026-12-10T10:00:00').toISOString() },
   ];
-  const mail = recap.buildEmail(memos, new Date('2026-11-30T00:00:00'), new Date('2026-12-14T00:00:00'), {}, CATS);
+  const mail = recap.buildEmail(memos, new Date('2026-11-30T00:00:00'), new Date('2026-12-14T00:00:00'), {}, CATS, null);
   assert.equal(mail.subject, '🗒 Memos recap · Nov 30 – Dec 13, 2026');
   assert.equal(mail.count, 2);
-  assert.match(mail.html, /border-left:4px solid #16a34a/, 'category edge color');
   assert.match(mail.html, /🎾 Tennis/);
-  assert.doesNotMatch(mail.html, /data-tag="Tennis"/, 'leading category tag hidden');
+  assert.match(mail.html, /<li>Rain delay /, 'first real line, tags stripped');
+  assert.match(mail.html, /Plain &lt;b&gt;note&lt;\/b&gt;/, 'memo text is escaped');
+  assert.doesNotMatch(mail.html, /All memos/, 'no full memo listing anymore');
   assert.match(mail.html, /Still open \(1\)/);
-  assert.match(mail.text, /2 memos · 2 active days/);
+  assert.doesNotMatch(mail.html, /written by Claude/);
+});
+
+test('recap email with AI summary: overview and one section per area with counts', () => {
+  const memos = [
+    { id: 1, content: 'a', tags: [], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() },
+  ];
+  const summary = { overview: 'A busy <fortnight>.', areas: [
+    { area: 'Sports', count: 3, summary: 'You played tennis three times.', highlights: ['Rain delay', 'Won 6-4'] },
+    { area: 'Language learning', count: 1, summary: 'French practice.', highlights: [] },
+  ] };
+  const mail = recap.buildEmail(memos, new Date('2026-11-30T00:00:00'), new Date('2026-12-14T00:00:00'), {}, CATS, summary);
+  assert.match(mail.html, /A busy &lt;fortnight&gt;\./, 'summary text escaped');
+  assert.match(mail.html, /🏃 Sports[\s\S]*· 3 memos[\s\S]*You played tennis three times\.[\s\S]*<li>Rain delay<\/li><li>Won 6-4<\/li>/);
+  assert.match(mail.html, /🗣 Language learning[\s\S]*· 1 memo</);
+  assert.doesNotMatch(mail.html, /💼 Work/, 'areas without memos are left out');
+  assert.match(mail.html, /Summary written by Claude/);
+  assert.match(mail.text, /SPORTS \(3\)\nYou played tennis three times\.\n- Rain delay/);
 });
 
 test('reminder isDue: lead time, sent, stale and archived', () => {
@@ -78,4 +96,48 @@ test('reminder whenText wording', () => {
   assert.equal(rem.whenText(plus(26 * 60), now), 'in 26 h');
   assert.equal(rem.whenText(plus(3 * 1440), now), 'in 3 days');
   assert.equal(rem.whenText(plus(-5), now), '5 min ago');
+});
+
+const sum = require('../scripts/summarize.js');
+
+test('summary prompt: category hints, memo ids, oldest first, plain text', () => {
+  const memos = [
+    { id: 7, content: '#Tennis #FlexTennis\n**Rain** delay', tags: ['Tennis', 'FlexTennis'], attachments: [{ type: 'image/png', path: 'u1/x.png' }], created_at: new Date('2026-12-12T10:00:00').toISOString() },
+    { id: 3, content: 'Vocab: bonjour', tags: [], attachments: [], created_at: new Date('2026-12-10T09:00:00').toISOString() },
+  ];
+  const p = sum.buildPrompt(memos, CATS, 'Nov 30 – Dec 13, 2026');
+  assert.match(p, /Recap period: Nov 30 – Dec 13, 2026/);
+  assert.match(p, /🎾 Tennis: #Tennis #FlexTennis/);
+  assert.ok(p.indexOf('<memo id="3">') < p.indexOf('<memo id="7">'), 'oldest first');
+  assert.match(p, /category: Tennis · tags: #Tennis #FlexTennis · 1 photo\nRain delay/);
+  assert.doesNotMatch(p, /u1\/x\.png/, 'no storage paths sent');
+});
+
+test('summary normalize: counts from assignments, unassigned memos go to Others, fixed area order', () => {
+  const memos = [1, 2, 3, 4].map(id => ({ id }));
+  const out = sum.normalize({
+    overview: 'o',
+    areas: [{ area: 'Work', summary: 'w', highlights: ['a', 'b', 'c', 'd', 'e'] }, { area: 'Sports', summary: 's', highlights: [] }],
+    memo_areas: [{ id: 1, area: 'Work' }, { id: 2, area: 'Sports' }, { id: 2, area: 'Work' }, { id: 3, area: 'Sports' }, { id: 99, area: 'Work' }],
+  }, memos);
+  assert.deepEqual(out.areas.map(a => [a.area, a.count]), [['Sports', 2], ['Work', 1], ['Others', 1]]);
+  assert.equal(out.areas.find(a => a.area === 'Work').highlights.length, 4, 'at most 4 highlights');
+  assert.equal(out.areas.find(a => a.area === 'Others').summary, '', 'area Claude left out still counted');
+});
+
+test('summarize() request: Opus 5.5, structured output, fallbacks; refusal → null', async () => {
+  const memos = [{ id: 1, content: 'Ran 5k', tags: [], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() }];
+  let req;
+  const fake = parsed => ({ beta: { messages: { parse: async r => { req = r; return parsed; } } } });
+  const ok = await sum.summarize(memos, [], 'L', fake({ stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
+    parsed_output: { overview: 'o', areas: [{ area: 'Sports', summary: 's', highlights: [] }], memo_areas: [{ id: 1, area: 'Sports' }] } }));
+  assert.equal(req.model, 'claude-opus-5-5');
+  assert.equal(req.fallbacks, 'default');
+  assert.deepEqual(req.betas, ['server-side-fallback-2026-07-01']);
+  assert.equal(req.output_config.effort, 'medium');
+  assert.equal(req.output_config.format.type, 'json_schema');
+  assert.equal(req.thinking, undefined, 'thinking param omitted (always on for Opus 5.5)');
+  assert.deepEqual(ok.areas, [{ area: 'Sports', count: 1, summary: 's', highlights: [] }]);
+  assert.equal(await sum.summarize(memos, [], 'L', fake({ stop_reason: 'refusal', usage: { input_tokens: 1, output_tokens: 0 }, parsed_output: null })), null);
+  assert.equal(await sum.summarize([], [], 'L', fake({})), null, 'no memos → no call');
 });

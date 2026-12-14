@@ -39,6 +39,7 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           RECAP_TO: ${{ secrets.RECAP_TO }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       # GitHub pauses scheduled workflows after 60 days without commits; re-enabling resets that.
       - name: Keepalive
         if: always()
