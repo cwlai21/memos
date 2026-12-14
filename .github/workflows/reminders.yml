@@ -2,7 +2,9 @@ name: Reminder emails
 
 on:
   schedule:
-    - cron: '*/15 * * * *'      # every 15 min (GitHub may start runs 5–30 min late)
+    # Primary trigger is Supabase pg_cron → workflow_dispatch the minute a reminder is due
+    # (see setup.sql). This GitHub schedule is only a fallback; it often runs hours late.
+    - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions:

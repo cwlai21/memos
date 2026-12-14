@@ -151,8 +151,8 @@ async function loadWeek(token) {
     state.week === 0
       ? db.from('memos').select('*').eq('archived', false).eq('pinned', true).order('created_at', { ascending: false }).then(r => r.data || [])
       : [],
-    state.week === 0   // reminders from an hour ago onward, soonest first
-      ? db.from('memos').select('*').eq('archived', false).gte('remind_at', new Date(Date.now() - 3600e3).toISOString())
+    state.week === 0   // reminders still ahead, soonest first
+      ? db.from('memos').select('*').eq('archived', false).gte('remind_at', new Date().toISOString())
           .order('remind_at', { ascending: true }).then(r => r.data || [])
       : [],
   ]);

@@ -42,13 +42,19 @@ test('every app script is loaded by index.html', () => {
 
 test('setup.sql keeps row-level security on every table and the attachments bucket private', () => {
   const sql = read('setup.sql');
-  for (const t of ['memos', 'recaps']) {
+  for (const t of ['memos', 'recaps', 'job_state']) {
     assert.match(sql, new RegExp(`alter table ${t} enable row level security`), `RLS missing on ${t}`);
     assert.match(sql, new RegExp(`create policy "own ${t}" on ${t}[\\s\\S]*?user_id = auth\\.uid\\(\\)`), `owner policy missing on ${t}`);
   }
   assert.match(sql, /'memo-attachments', 'memo-attachments', false/, 'bucket must be private');
   assert.doesNotMatch(sql, /disable row level security/);
   assert.match(sql, /security definer[\s\S]*get_shared_recap|get_shared_recap[\s\S]*security definer/);
+  // Scheduler functions hold the GitHub token: they must not be callable through the API.
+  for (const fn of ['dispatch_github_workflow\\(text, jsonb\\)', 'check_due_reminders\\(\\)']) {
+    assert.match(sql, new RegExp(`revoke all on function ${fn} from public, anon, authenticated`), `${fn} must be revoked from API roles`);
+  }
+  assert.match(sql, /alter table cron_state enable row level security/);
+  assert.doesNotMatch(sql, /github_pat_[A-Za-z0-9]/, 'never commit the token itself');
 });
 
 test('no secret keys committed; config uses the publishable key', () => {

@@ -68,3 +68,11 @@ function wireReminders() {
     if (e.target.closest('.remind-clear')) resetComposeRemind();
   });
 }
+
+// When an Upcoming reminder's time passes while the page is open, move it out of
+// Upcoming (back to its day) without needing a reload.
+setInterval(() => {
+  if (!state.user || state.view !== 'home' || state.selecting || document.querySelector('.memo.editing')) return;
+  const now = new Date();
+  if ((state.upcoming || []).some(m => new Date(m.remind_at) <= now)) loadMemos(true);
+}, 30_000);

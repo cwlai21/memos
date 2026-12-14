@@ -34,6 +34,7 @@ const DATA = {
     memo(3, 'Weekend #羽球 game\n- [ ] book court', ['羽球'], at(8, 21, 5)),
     memo(4, 'Grocery list', [], at(7, 8, 10), { pinned: true }),
     memo(5, 'Renew library books', [], at(9, 15, 0), { remind_at: at(11, 9), remind_lead: 60 }),
+    memo(6, 'Call the coach', [], at(9, 10, 0), { remind_at: at(9, 15, 0), remind_lead: 0 }),   // reminder time already passed
   ],
 };
 
@@ -134,6 +135,11 @@ test('week view: day groups, categories, hidden category tag, upcoming, pinned',
   assert.equal(info.sections[0], '⏰ Upcoming');
   assert.equal(info.sections[1], '📌 Pinned');
   assert.match(info.reminder, /Fri, Dec 11, 09:00/);
+  await page.evaluate(() => setFilter({ tag: null }));   // back to the week view
+  await page.waitForSelector('.upcoming-day');
+  const upcomingIds = await page.$$eval('.upcoming-day .memo', els => els.map(e => +e.dataset.id));
+  assert.deepEqual(upcomingIds, [5], `a reminder whose time has passed is not "upcoming" (got ${JSON.stringify(upcomingIds)})`);
+  assert.ok(await page.$('.day[data-day="2026-12-09"] .memo[data-id="6"] .remind-pill.past'), 'past reminder sits in its day, marked past');
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -361,7 +367,7 @@ test('recap view renders stats and categories', { skip }, async () => {
     cats: [...document.querySelectorAll('#recap-body .recap-card')].some(c => /Categories/.test(c.textContent)),
   }));
   assert.equal(r.label, 'Dec 7 – Dec 13, 2026');
-  assert.equal(r.stats[0], '5 memos');
+  assert.equal(r.stats[0], '6 memos');
   assert.ok(r.cats, 'category breakdown shown');
   assert.deepEqual(errors, []);
   await page.close();

@@ -2,7 +2,9 @@ name: Bi-weekly recap email
 
 on:
   schedule:
-    - cron: '0 12 * * 0'        # every Sunday 12:00 UTC = 20:00 Taipei; script sends every other week
+    # Primary trigger is Supabase pg_cron (Sundays 20:00 Taipei, see setup.sql). This is a
+    # fallback: the script sends only if a biweekly slot passed within 3 days and wasn't sent.
+    - cron: '0 */6 * * 0,1,2'
   workflow_dispatch:
     inputs:
       force:

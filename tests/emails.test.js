@@ -18,6 +18,19 @@ test('recap email is sent every other Sunday from the anchor', () => {
   assert.equal(on('2026-12-06'), false, 'before the anchor');
 });
 
+test('recap catch-up: send once per biweekly slot, even when the run is late', () => {
+  const t = s => new Date(`${s}+08:00`);
+  assert.equal(recap.lastSendSlot(t('2026-12-13T19:59:00')), null, 'before the first slot');
+  assert.equal(recap.lastSendSlot(t('2026-12-14T11:27:00')).toISOString(), t('2026-12-13T20:00:00').toISOString());
+  assert.equal(recap.lastSendSlot(t('2026-12-27T20:05:00')).toISOString(), t('2026-12-27T20:00:00').toISOString());
+  assert.equal(recap.shouldSend(t('2026-12-13T20:01:00'), null), true, 'on time');
+  assert.equal(recap.shouldSend(t('2026-12-14T11:27:00'), null), true, 'GitHub ran it 15h late: still sends');
+  assert.equal(recap.shouldSend(t('2026-12-14T11:27:00'), t('2026-12-13T20:01:00')), false, 'already sent for this slot');
+  assert.equal(recap.shouldSend(t('2026-12-17T21:00:00'), null), false, 'more than 3 days late: skip');
+  assert.equal(recap.shouldSend(t('2026-12-20T20:00:00'), t('2026-12-13T20:01:00')), false, 'off week');
+  assert.equal(recap.shouldSend(t('2026-12-27T20:02:00'), t('2026-12-13T20:01:00')), true, 'next slot');
+});
+
 test('recap email: subject, stats, category colors, no leading category tag', () => {
   const memos = [
     { content: '#Tennis #FlexTennis\nRain delay\n- [ ] restring', tags: ['Tennis', 'FlexTennis'], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() },

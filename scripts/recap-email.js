@@ -30,6 +30,26 @@ function isSendDay(today) {
   return days >= 0 && days % DAYS === 0;
 }
 
+const SEND_HOUR = 20;                  // recap goes out at 20:00 local on send days
+const CATCH_UP_MS = 3 * 86400e3;       // a late/missed run still sends within 3 days
+
+// The most recent scheduled send time (anchor + 14k days, 20:00) at or before `now`.
+function lastSendSlot(now) {
+  const anchor = new Date(`${ANCHOR}T${String(SEND_HOUR).padStart(2, '0')}:00:00`);
+  if (now < anchor) return null;
+  const k = Math.floor((now - anchor) / (DAYS * 86400e3));
+  const slot = new Date(anchor);
+  slot.setDate(anchor.getDate() + k * DAYS);
+  return slot;
+}
+
+// Send if a slot has passed recently and it hasn't been sent for that slot yet.
+function shouldSend(now, lastSent) {
+  const slot = lastSendSlot(now);
+  if (!slot || now - slot > CATCH_UP_MS) return false;
+  return !(lastSent && lastSent >= slot);
+}
+
 function openTaskLines(memos) {
   const out = [];
   for (const m of memos) {
@@ -144,18 +164,26 @@ function buildEmail(memos, start, end, urls, cats = []) {
 
 async function main() {
   const now = new Date();
-  if (env('RECAP_FORCE') !== 'true' && !isSendDay(now)) {
-    console.log(`Not a send day (${localDateStr(now)}; every ${DAYS} days from ${ANCHOR}). Skipping.`);
-    return;
-  }
+  const force = env('RECAP_FORCE') === 'true';
 
   const { url, key } = supabaseConfig();
   const db = createClient(url, key, { auth: { persistSession: false } });
   const { data: auth, error: authError } = await db.auth.signInWithPassword({ email: env('MEMOS_EMAIL'), password: env('MEMOS_PASSWORD') });
   if (authError) throw new Error(`Supabase sign-in failed: ${authError.message}`);
 
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (DAYS - 1));
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  // When was the last recap sent? (job_state row, so late or repeated runs never double-send)
+  const { data: st } = await db.from('job_state').select('value').eq('key', 'recap_sent').maybeSingle();
+  const lastSent = st?.value ? new Date(st.value) : null;
+  if (!force && !shouldSend(now, lastSent)) {
+    const slot = lastSendSlot(now);
+    console.log(`Nothing due (last slot ${slot ? slot.toISOString() : 'none'}, last sent ${lastSent ? lastSent.toISOString() : 'never'}).`);
+    return;
+  }
+
+  // The 14 days ending on the slot's Sunday (or today when forced), even if this run is late.
+  const ref = force ? now : lastSendSlot(now);
+  const start = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - (DAYS - 1));
+  const end = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + 1);
   const { data: memos, error } = await db.from('memos').select('*')
     .eq('archived', false)
     .gte('created_at', start.toISOString()).lt('created_at', end.toISOString())
@@ -190,7 +218,9 @@ async function main() {
   const transport = nodemailer.createTransport({ service: 'gmail', auth: { user, pass: env('GMAIL_APP_PASSWORD') } });
   await transport.sendMail({ from: `Memos <${user}>`, to: env('RECAP_TO', user), subject: mail.subject, html: mail.html, text: mail.text });
   console.log(`Sent recap with ${mail.count} memos.`);
+  const { error: se } = await db.from('job_state').upsert({ key: 'recap_sent', value: now.toISOString() }, { onConflict: 'user_id,key' });
+  if (se) console.error(`Could not record send time: ${se.message}`);
 }
 
-module.exports = { buildEmail, isSendDay };
+module.exports = { buildEmail, isSendDay, lastSendSlot, shouldSend };
 if (require.main === module) main().catch(e => { console.error(e.message || e); process.exit(1); });
