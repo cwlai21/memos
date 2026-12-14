@@ -1,6 +1,8 @@
 // ---- Categories: colored edge + icon per memo, derived from its tags ----
 // Uses globals from common.js and app.js (db, state, $, toast, setFilter, ...).
 
+// Recap-summary areas a category can be pinned to ('' = let Claude decide per memo).
+const RECAP_AREAS = ['Sports', 'Work', 'Language learning', 'Others'];
 const ICON_PRESETS = ['🎾', '📚', '💼', '💡', '🏃', '🍳', '✈️', '🎵', '💰', '❤️', '🏠', '📝', '🎯', '🧘', '🛒', '📷'];
 // Icon guesses for "Create from my tags" (matched against the lower-cased tag).
 const ICON_GUESSES = [
@@ -129,6 +131,12 @@ function renderCatRows() {
         <button type="button" class="swatch ${c.color === k ? 'on' : ''}" data-color="${k}" style="--sw: var(--cat-${k})" aria-label="${k}"></button>`).join('')}
       </div>
       <div class="icon-picks">${ICON_PRESETS.map(ic => `<button type="button" data-icon="${ic}">${ic}</button>`).join('')}</div>
+      <label class="cat-area small">Recap area
+        <select class="cat-area-in" aria-label="Recap area">
+          <option value="" ${!c.area ? 'selected' : ''}>Auto (Claude decides)</option>
+          ${RECAP_AREAS.map(a => `<option value="${a}" ${c.area === a ? 'selected' : ''}>${a}</option>`).join('')}
+        </select>
+      </label>
       <input class="cat-tags-in" value="${escapeHtml(c.tags.join(' '))}" placeholder="Other tags (optional; #${escapeHtml(c.name.replace(/\s+/g, '') || 'name')} already counts)" aria-label="Tags" />
       ${learnedHint(c)}
     </div>`).join('') : '<p class="muted small">No categories yet.</p>';
@@ -149,12 +157,13 @@ function openCatDialog() {
 
 async function saveCategories() {
   const cats = catDraft
-    .map(({ id, name, icon, color, tags, origName }) => {
+    .map(({ id, name, icon, color, tags, origName, area }) => {
       name = name.trim();
       tags = parseTagList(tags.join(' '));
       // Renamed? Keep the old name as an alias so memos tagged with it stay in the category.
       if (origName && nameTag({ name: origName }) !== nameTag({ name })) tags.push(origName.replace(/\s+/g, ''));
-      return { id, name, icon: icon.trim(), color, tags: tags.filter(t => t.toLowerCase() !== nameTag({ name })) };
+      return { id, name, icon: icon.trim(), color, tags: tags.filter(t => t.toLowerCase() !== nameTag({ name })),
+        ...(RECAP_AREAS.includes(area) ? { area } : {}) };
     })
     .filter(c => c.name);
   const btn = $('cat-save');
@@ -208,9 +217,13 @@ function wireCategories() {
     if (e.target.classList.contains('cat-name-in')) c.name = e.target.value;
     if (e.target.classList.contains('cat-icon-in')) c.icon = e.target.value;
     if (e.target.classList.contains('cat-tags-in')) c.tags = parseTagList(e.target.value);
+    if (e.target.classList.contains('cat-area-in')) c.area = e.target.value;
   });
   // Refresh the unassigned-tag suggestions once a tags field is left.
-  rows.addEventListener('change', e => { if (e.target.classList.contains('cat-tags-in')) renderCatRows(); });
+  rows.addEventListener('change', e => {
+    if (e.target.classList.contains('cat-area-in')) catDraft[+e.target.closest('.cat-row').dataset.idx].area = e.target.value;
+    if (e.target.classList.contains('cat-tags-in')) renderCatRows();
+  });
   rows.addEventListener('focusin', e => {
     if (e.target.classList.contains('cat-tags-in')) lastTagInput = +e.target.closest('.cat-row').dataset.idx;
   });

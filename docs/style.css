@@ -526,3 +526,6 @@ body.lb-open { overflow: hidden; }
 .lb.single .lb-prev, .lb.single .lb-next, .lb.zoomed .lb-prev, .lb.zoomed .lb-next { display: none; }
 .lb-count { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); color: #ddd; font-size: 14px; }
 @media (max-width: 760px) { .lb-prev, .lb-next { display: none; } }   /* swipe instead */
+
+.cat-area { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.cat-area select { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 4px 8px; font-size: 13px; color: var(--text); }

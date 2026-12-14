@@ -90,7 +90,7 @@ function renderRecap() {
     ${statTile(r.memos, 'memos')}
     ${statTile(r.activeDays, 'active days')}
     ${statTile(r.longestStreak, 'day streak')}
-    ${statTile(r.photos, 'photos')}
+    ${statTile(r.photos, r.photos === 1 ? 'photo' : 'photos')}
     ${tasks ? statTile(`${r.doneTasks}/${tasks}`, 'tasks done') : ''}
   </div>`;
 

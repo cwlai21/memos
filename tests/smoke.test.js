@@ -228,6 +228,21 @@ test('ticking a task updates the memo text', { skip }, async () => {
   await page.close();
 });
 
+test('Manage: pin a category to a recap area', { skip }, async () => {
+  const { page, errors } = await open('index.html');
+  await page.waitForSelector('#cat-manage');
+  await page.click('#cat-manage');
+  await page.waitForSelector('.cat-row .cat-area-in');
+  await page.select('.cat-row[data-idx="1"] .cat-area-in', 'Sports');   // Tennis
+  await page.click('#cat-save');
+  await page.waitForFunction(() => window.__WRITES.some(w => w.op === 'updateUser'));
+  const cats = await page.evaluate(() => window.__WRITES.find(w => w.op === 'updateUser').data.categories);
+  assert.equal(cats.find(c => c.id === 'tennis').area, 'Sports');
+  assert.equal('area' in cats.find(c => c.id === 'nba'), false, 'Auto stores no area');
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('one-tap assign adds an unsorted tag to a category', { skip }, async () => {
   const data = { ...DATA, memos: [...DATA.memos, memo(9, '#TennisClub social', ['TennisClub'], at(9, 9))] };
   const { page, errors } = await open('index.html', data);

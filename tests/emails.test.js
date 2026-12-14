@@ -166,3 +166,22 @@ test('summary via Claude Code: subscription login, no tools, schema, parsing', a
   assert.equal(await sum.summarizeWithClaudeCode(memos, [], 'L', runner({ is_error: false, structured_output: { overview: 1 } })), null, 'invalid shape rejected');
   assert.equal(await sum.summarizeWithClaudeCode(memos, [], 'L', async () => 'not json'), null);
 });
+
+test('category pinned to an area: prompt says fixed, and it overrides Claude', () => {
+  const cats = [{ id: 'tce', name: 'TCE', icon: '💡', color: 'yellow', tags: [], area: 'Language learning' }];
+  const memos = [
+    { id: 1, content: '#TCE #PickleBall\nFirst pickleball match', tags: ['TCE', 'PickleBall'], attachments: [], created_at: new Date('2026-12-05T15:00:00').toISOString() },
+    { id: 2, content: 'Ran 5k', tags: [], attachments: [], created_at: new Date('2026-12-06T07:00:00').toISOString() },
+  ];
+  assert.match(sum.buildPrompt(memos, cats, 'L'), /💡 TCE: #TCE · area: Language learning \(fixed\)/);
+  const out = sum.normalize({ overview: 'o', areas: [{ area: 'Sports', summary: 's', highlights: [] }],
+    memo_areas: [{ id: 1, area: 'Sports' }, { id: 2, area: 'Sports' }] }, memos, cats);
+  assert.deepEqual(out.areas.map(a => [a.area, a.count]), [['Sports', 1], ['Language learning', 1]]);
+});
+
+test('recap email has no photos, and says "1 photo"', () => {
+  const memos = [{ id: 1, content: 'pic', tags: [], attachments: [{ path: 'u1/a.png', name: 'a.png', type: 'image/png' }], created_at: new Date('2026-12-12T10:00:00').toISOString() }];
+  const mail = recap.buildEmail(memos, new Date('2026-11-30T00:00:00'), new Date('2026-12-14T00:00:00'), { 'u1/a.png': 'https://x/a.png' }, [], null);
+  assert.doesNotMatch(mail.html, /<img/);
+  assert.match(mail.html, />1<\/div><div[^>]*>photo<\/div>/);
+});

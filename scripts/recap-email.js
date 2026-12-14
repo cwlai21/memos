@@ -111,7 +111,6 @@ function buildEmail(memos, start, end, urls, cats = [], summary = null) {
       }).join('')}${items.length > 8 ? `<li style="color:#a1a1aa">…${items.length - 8} more</li>` : ''}</ul>`, cat ? catHex(cat) : '#d6d3d1')).join('');
   }
 
-  const photos = memos.flatMap(m => m.attachments.filter(a => a.type.startsWith('image/') && urls[a.path])).slice(0, 6);
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8" /></head>
 <body style="margin:0;background:#f7f6f3;font-family:-apple-system,BlinkMacSystemFont,'PingFang TC','Noto Sans TC','Segoe UI',sans-serif;color:#27272a;font-size:15px;line-height:1.6">
 <div style="max-width:640px;margin:0 auto;padding:20px 14px">
@@ -121,7 +120,7 @@ function buildEmail(memos, start, end, urls, cats = [], summary = null) {
   </div>
 
   <table role="presentation" cellspacing="8" style="width:100%;margin:6px -8px 6px;border-collapse:separate"><tr>
-    ${tile(r.memos, 'memos')}${tile(r.activeDays, 'active days')}${tile(r.longestStreak, 'day streak')}${tile(r.photos, 'photos')}
+    ${tile(r.memos, 'memos')}${tile(r.activeDays, 'active days')}${tile(r.longestStreak, 'day streak')}${tile(r.photos, r.photos === 1 ? 'photo' : 'photos')}
   </tr></table>
 
   ${r.memos === 0 ? `<p style="text-align:center;color:#71717a;padding:20px 0">No memos in the last two weeks. <a href="${APP_URL}" style="color:#16a34a">Write one?</a></p>` : `
@@ -130,8 +129,7 @@ function buildEmail(memos, start, end, urls, cats = [], summary = null) {
   ${tasks.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Still open (${tasks.length})</h3>
     ${card(tasks.slice(0, 30).map(t => `<div>☐ ${escapeHtml(t.text)} <span style="color:#a1a1aa;font-size:12px">${fmt(new Date(t.date))}</span></div>`).join(''))}` : ''}
 
-  ${photos.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Photos</h3>
-    <div>${photos.map(a => `<a href="${urls[a.path]}"><img src="${urls[a.path]}" alt="${escapeHtml(a.name)}" width="96" style="width:96px;height:96px;object-fit:cover;border-radius:8px;margin:0 6px 6px 0;border:1px solid #e7e5e4" /></a>`).join('')}</div>` : ''}`}
+}`}
 
   <p style="text-align:center;margin-top:20px"><a href="${APP_URL}" style="background:#16a34a;color:#fff;text-decoration:none;padding:10px 20px;border-radius:8px;font-weight:600">Open Memos</a></p>
   <p style="text-align:center;color:#a1a1aa;font-size:12px">${summary ? 'Summary written by Claude from your memos. ' : ''}Sent every other Sunday by your memos repo's GitHub Action.</p>
@@ -172,13 +170,7 @@ async function main() {
     .order('created_at', { ascending: false });
   if (error) throw error;
 
-  const urls = {};
-  const paths = memos.flatMap(m => m.attachments.map(a => a.path));
-  if (paths.length) {
-    const { data, error: e } = await db.storage.from('memo-attachments').createSignedUrls(paths, 7 * 24 * 3600);
-    if (e) throw e;
-    for (const d of data) if (d.signedUrl) urls[d.path] = d.signedUrl;
-  }
+  const urls = {};   // photos aren't included in the recap
 
   // Learn "#category #tag" pairs from every memo, as the app does.
   const tagRows = [];

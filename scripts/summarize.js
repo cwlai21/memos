@@ -27,7 +27,7 @@ Group the user's activity into exactly these areas: Sports, Work, Language learn
 - Work: job, career, programming and technical study, side projects.
 - Language learning: studying or practising any language (vocabulary, classes, apps, reading or watching to learn a language).
 - Others: everything else (errands, shopping, travel, reading for fun, news, life admin).
-Each memo has a category the user chose; use it as a strong hint, but decide by the memo's content.
+Each memo has a category the user chose. If a category is marked "area: <name> (fixed)", every memo in that category belongs to that area, whatever its activity (e.g. pickleball with an English-practice club is Language learning) — you may still mention the activity. For other categories, use the category as a hint but decide by the memo's content.
 
 Write in English, in the second person ("You played…"), warm but factual and concise. Keep names, places and non-English terms exactly as the user wrote them. Use only what the memos say: no guesses, advice or filler. Mention concrete facts (counts, results, decisions, next steps) when the memos give them.
 
@@ -50,16 +50,21 @@ function memoLine(m, cats) {
 
 function buildPrompt(memos, cats, label) {
   const catList = cats.length
-    ? cats.map(c => `- ${c.icon || ''} ${c.name}: ${[c.name.replace(/\s+/g, ''), ...c.tags].map(t => '#' + t).join(' ')}`).join('\n')
+    ? cats.map(c => `- ${c.icon || ''} ${c.name}: ${[c.name.replace(/\s+/g, ''), ...c.tags].map(t => '#' + t).join(' ')}${c.area ? ` · area: ${c.area} (fixed)` : ''}`).join('\n')
     : '(none)';
   return `Recap period: ${label}\n\nThe user's categories and their tags:\n${catList}\n\nMemos (oldest first):\n${
     memos.slice().sort((a, b) => a.created_at.localeCompare(b.created_at)).map(m => memoLine(m, cats)).join('\n\n')}`;
 }
 
 // Fill in counts and make sure every memo is counted once (unassigned → Others).
-function normalize(summary, memos) {
+// A category pinned to an area (cat.area) always wins over Claude's choice.
+function normalize(summary, memos, cats = []) {
   const areaOf = new Map();
   for (const { id, area } of summary.memo_areas) if (!areaOf.has(id)) areaOf.set(id, area);
+  for (const m of memos) {
+    const fixed = categoryFor(m.tags, cats)?.area;
+    if (AREAS.includes(fixed)) areaOf.set(m.id, fixed);
+  }
   const counts = Object.fromEntries(AREAS.map(a => [a, 0]));
   for (const m of memos) counts[areaOf.get(m.id) || 'Others']++;
   const byArea = new Map(summary.areas.map(a => [a.area, a]));
@@ -89,7 +94,7 @@ async function summarize(memos, cats, label, client) {
   const u = response.usage;
   console.log(`Summary: stop=${response.stop_reason}, input ${u.input_tokens} tokens, output ${u.output_tokens} tokens.`);
   if (response.stop_reason === 'refusal' || !response.parsed_output) return null;
-  return normalize(response.parsed_output, memos);
+  return normalize(response.parsed_output, memos, cats);
 }
 
 // ---- Same summary via Claude Code on the user's Claude subscription (no API fees).
@@ -141,7 +146,7 @@ async function summarizeWithClaudeCode(memos, cats, label, run = runClaude) {
   console.log(`Summary via Claude Code: is_error=${out.is_error}, turns=${out.num_turns}${out.api_error_status ? `, api_error=${out.api_error_status}` : ''}.`);
   if (out.is_error || !out.structured_output) return null;
   const parsed = SummarySchema.safeParse(out.structured_output);
-  return parsed.success ? normalize(parsed.data, memos) : null;
+  return parsed.success ? normalize(parsed.data, memos, cats) : null;
 }
 
 module.exports = { summarize, summarizeWithClaudeCode, claudeCodeArgs, buildPrompt, normalize, AREAS, SYSTEM, MODEL, SUMMARY_JSON_SCHEMA };
