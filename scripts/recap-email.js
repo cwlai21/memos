@@ -127,9 +127,7 @@ function buildEmail(memos, start, end, urls, cats = [], summary = null) {
   ${body}
 
   ${tasks.length ? `<h3 style="font-size:15px;margin:16px 0 8px">Still open (${tasks.length})</h3>
-    ${card(tasks.slice(0, 30).map(t => `<div>☐ ${escapeHtml(t.text)} <span style="color:#a1a1aa;font-size:12px">${fmt(new Date(t.date))}</span></div>`).join(''))}` : ''}
-
-}`}
+    ${card(tasks.slice(0, 30).map(t => `<div>☐ ${escapeHtml(t.text)} <span style="color:#a1a1aa;font-size:12px">${fmt(new Date(t.date))}</span></div>`).join(''))}` : ''}`}
 
   <p style="text-align:center;margin-top:20px"><a href="${APP_URL}" style="background:#16a34a;color:#fff;text-decoration:none;padding:10px 20px;border-radius:8px;font-weight:600">Open Memos</a></p>
   <p style="text-align:center;color:#a1a1aa;font-size:12px">${summary ? 'Summary written by Claude from your memos. ' : ''}Sent every other Sunday by your memos repo's GitHub Action.</p>

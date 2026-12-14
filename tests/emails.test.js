@@ -185,3 +185,13 @@ test('recap email has no photos, and says "1 photo"', () => {
   assert.doesNotMatch(mail.html, /<img/);
   assert.match(mail.html, />1<\/div><div[^>]*>photo<\/div>/);
 });
+
+test('recap email text has no template leftovers ("}", "${", "undefined")', () => {
+  const memos = [{ id: 1, content: '- [ ] task\nbody', tags: [], attachments: [], created_at: new Date('2026-12-12T10:00:00').toISOString() }];
+  const summary = { overview: 'o', areas: [{ area: 'Others', count: 1, summary: 's', highlights: ['h'] }] };
+  for (const [s, m] of [[null, memos], [summary, memos], [null, []]]) {
+    const html = recap.buildEmail(m, new Date('2026-11-30T00:00:00'), new Date('2026-12-14T00:00:00'), {}, [], s).html;
+    const visible = html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ');
+    assert.doesNotMatch(visible, /[{}]|\$\{|undefined|null/, `stray template text in: ${visible.replace(/\s+/g, ' ').slice(0, 200)}`);
+  }
+});
